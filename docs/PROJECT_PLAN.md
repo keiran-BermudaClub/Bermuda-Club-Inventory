@@ -22,13 +22,13 @@
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
 
-| Step | What you get |
-|------|--------------|
-| **1A. Database & sign-in** | All Phase 1 tables, security rules and history ledger; your locations and categories pre-loaded; sign-in screen and your admin account |
-| **1B. Locations & categories** | Location tree manager (add, rename, move, reorder, duplicate, archive); categories and vendors |
-| **1C. Items & stock** | Item editor with photo; place items in locations; set quantities |
-| **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels |
-| **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export |
+| Step | What you get | Status |
+|------|--------------|--------|
+| **1A. Database & sign-in** | All Phase 1 tables, security rules and history ledger; your locations and categories pre-loaded; sign-in screen and your admin account | Done (Dec 7) |
+| **1B. Locations & categories** | Location tree manager (add, rename, move, reorder, duplicate, archive); categories and vendors | Done (Dec 7) |
+| **1C. Items & stock** | Item editor with photo; place items in locations; set quantities | Next |
+| **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels | |
+| **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export | |
 
 ---
 
