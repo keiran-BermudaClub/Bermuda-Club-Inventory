@@ -276,6 +276,43 @@ const reusable = await as(ADMIN, () => one(`insert into public.locations (site_i
 check(Boolean(reusable?.id), "an archived name can be reused");
 
 // ---------------------------------------------------------------------
+console.log("\nLocation editor tools");
+const sim4 = await one(`select id from public.locations where full_path = 'Sim 4'`);
+const sim5 = await as(ADMIN, () => one(`select * from public.duplicate_location($1, 'Sim 5')`, [sim4.id]));
+const sim5Kids = (await all(`select name, full_path, qr_code from public.locations where parent_id = $1 order by sort_order`, [sim5.id]));
+check(
+  sim5Kids.map((k) => k.name).join(",") === "Ball storage,Golf bag,Desktop,Sim" && sim5Kids[0].full_path === "Sim 5 › Ball storage",
+  "copying Sim 4 makes Sim 5 with the same four spots inside",
+  sim5Kids.map((k) => k.full_path).join(" | "),
+);
+const sim4Codes = (await all(`select qr_code from public.locations where parent_id = $1`, [sim4.id])).map((r) => r.qr_code);
+check(!sim5Kids.some((k) => sim4Codes.includes(k.qr_code)), "copied locations get their own QR codes");
+const deepCopy = await as(ADMIN, () => one(`select * from public.duplicate_location($1, 'Closet 1 copy')`, [closet1.id]));
+const deepCount = Number((await one(`select count(*) from public.locations where path_names[1] = 'Closet 1 copy'`)).count);
+const srcCount = Number((await one(`select count(*) from public.locations where path_names[1] = 'Closet 1' and not is_archived`)).count);
+check(Boolean(deepCopy?.id) && deepCount === srcCount, "copying a 6-level branch copies every level", `copy ${deepCount} vs original ${srcCount}`);
+await as(ADMIN, () =>
+  expectError(() => db.query(`select public.duplicate_location($1, 'Sim 5')`, [sim4.id]), "duplicate key", "a copy cannot reuse a sibling's name"),
+);
+await as(STAFF, () =>
+  expectError(() => db.query(`select public.duplicate_location($1, 'Sim 6')`, [sim4.id]), "only an admin", "staff cannot copy locations"),
+);
+const sim4Kids = (await all(`select id, name from public.locations where parent_id = $1 order by sort_order`, [sim4.id]));
+await as(ADMIN, () => db.query(`select public.reorder_locations($1)`, [[...sim4Kids].reverse().map((k) => k.id)]));
+const reordered = (await all(`select name from public.locations where parent_id = $1 order by sort_order`, [sim4.id])).map((k) => k.name);
+check(reordered.join(",") === "Sim,Desktop,Golf bag,Ball storage", "reordering saves the new order", reordered.join(","));
+await as(ADMIN, () =>
+  expectError(() => db.query(`select public.reorder_locations($1)`, [[sim4.id, sim4Kids[0].id]]), "side by side", "only side-by-side locations reorder together"),
+);
+const cats = (await all(`select id, name from public.categories order by sort_order`));
+await as(ADMIN, () => db.query(`select public.reorder_categories($1)`, [[cats[1].id, cats[0].id]]));
+const firstCat = (await one(`select name from public.categories order by sort_order, name limit 1`)).name;
+check(firstCat === cats[1].name, "reordering categories saves the new order", firstCat);
+await as(MANAGER, () =>
+  expectError(() => db.query(`select public.reorder_categories($1)`, [[cats[0].id]]), "only an admin", "managers cannot reorder categories"),
+);
+
+// ---------------------------------------------------------------------
 console.log(`\n${passed} passed, ${failed} failed\n`);
 await db.close();
 process.exit(failed ? 1 : 0);
