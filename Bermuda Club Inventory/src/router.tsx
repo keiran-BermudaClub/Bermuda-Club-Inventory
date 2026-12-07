@@ -1,0 +1,50 @@
+import { createBrowserRouter } from "react-router";
+import { AppShell } from "./components/AppShell";
+import { HomePage } from "./pages/HomePage";
+import { ComingSoonPage } from "./pages/ComingSoonPage";
+import { StyleGuidePage } from "./pages/StyleGuidePage";
+import { StatusPage } from "./pages/StatusPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
+
+export const router = createBrowserRouter([
+  {
+    path: "/",
+    element: <AppShell />,
+    children: [
+      { index: true, element: <HomePage /> },
+      {
+        path: "locations",
+        element: (
+          <ComingSoonPage
+            title="Locations"
+            phase={1}
+            description="Browse every room, closet and shelf, then see what's stored there, grouped by category. Each location's page becomes the target of its QR label."
+          />
+        ),
+      },
+      {
+        path: "low-stock",
+        element: (
+          <ComingSoonPage
+            title="Running low"
+            phase={3}
+            description="Two lists: what needs refilling from storage, and what needs reordering from the vendor. Low-stock badges appear on items from Phase 1."
+          />
+        ),
+      },
+      {
+        path: "manage",
+        element: (
+          <ComingSoonPage
+            title="Management dashboard"
+            phase={1}
+            description="Totals by location and category, low-stock items, recent changes, and tools to add and edit items, locations, categories and vendors."
+          />
+        ),
+      },
+      { path: "style", element: <StyleGuidePage /> },
+      { path: "status", element: <StatusPage /> },
+      { path: "*", element: <NotFoundPage /> },
+    ],
+  },
+]);

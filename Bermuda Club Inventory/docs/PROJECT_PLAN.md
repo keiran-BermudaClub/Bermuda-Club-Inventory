@@ -1,0 +1,360 @@
+<img src="brand/bermuda-club-logo.png" alt="Bermuda Club" width="120" />
+
+# Bermuda Club Inventory: Project Plan & Architecture
+
+**Status:** Draft for review · December 4, 2026
+**Purpose:** The reference document for the build. Every phase is built against this plan. When a decision changes, update this file.
+
+---
+
+## 1. Requirements evaluation
+
+Your requirements are clear, realistic, and well scoped for a single club. The five objectives (visibility, location, quantity, low stock, easy access) are a well-understood problem, and the phased order you proposed is sound.
+
+A handful of structural decisions matter more than any feature. Getting these right in Phase 1 avoids rebuilding later:
+
+| # | Decision | Recommendation |
+|---|----------|----------------|
+| 1 | Can one item live in several places? | **Yes.** Separate the *item* (what it is) from *stock* (how many are at each location). Toilet paper lives in Closet 1 **and** every bathroom. |
+| 2 | How are quantity changes stored? | As a **ledger**: every change is a permanent record (who, what, where, when, why), and the current quantity is the running balance. It works like a bank account: a balance plus a statement. This one choice powers history, usage reports, discrepancies, and user tracking. |
+| 3 | How do employees keep counts accurate? | Design around **quick counts** ("I see 14 here") as much as "take/add" logging. Nobody logs every roll of toilet paper. Usage is calculated from counts. |
+| 4 | Consumables vs. durable assets | One item catalog with a **type** flag. Durable assets can be tracked **as a group** (30 yoga mats) or **individually** (the Dyson vacuum, serial #, repair log). |
+| 5 | How do hourly staff sign in? | **Individual accounts with a quick PIN-style sign-in**, so every change is attributed to a person without the friction of passwords. See §6. |
+
+---
+
+## 2. Considerations you may have overlooked
+
+### Data structure
+1. **Same item, many locations.** Covered above. The dashboard shows totals; the item page shows the breakdown ("Shampoo: 14 bottles total. Closet 1 › Back shelf: 12, Locker rooms: 2").
+2. **"Location → Category → Item" works best as a view, not a storage structure.** If categories lived *inside* locations, you'd have to recreate "Cleaning Supplies" in every closet. Instead, category is a property of the item, and the app still lets you **browse** Location → Category → Item.
+3. **Buy in cases, use in units.** Toilet paper is bought by the case (48 rolls) but used by the roll. Each item gets a *unit* (roll) plus an optional *order unit* (case = 48). Receiving "2 cases" adds 96 rolls, and reorder suggestions round up to whole cases.
+4. **Two kinds of "low."** *Club-wide low* means reorder from the vendor. *Location low* means the bathroom needs refilling from the back closet. They are different lists for different people (Phase 3).
+5. **Repeated location names.** Four sims each have "Ball storage," so the app always shows the full path ("Sim 2 › Ball storage"). A **"duplicate location"** action clones Sim 1's layout into Sims 2–4 in one click.
+6. **Search aliases.** Staff will search "TP," "Kleenex," or "Clorox wipes." Each item gets optional nicknames, and search tolerates typos ("shampo").
+7. **Archive, don't delete.** Deleting an item or a former employee would erase history. Archived records disappear from daily views but keep their history. Hard delete is admin-only, for mistakes.
+8. **Unit cost (optional).** One optional field unlocks spend reports, total inventory value, and an insurance asset register later.
+
+### Day-to-day operations
+9. **Per-use logging fails for high-volume items.** Plan for a short count routine (e.g. closing shift counts one area) instead of expecting perfect take/add logging. This is the biggest single factor in whether the data stays trustworthy.
+10. **Towels and linens circulate.** They aren't used up; they cycle clean → used → laundry → clean. The standard hospitality approach is to track *clean on-hand* counts against a par per area and to log worn, stained, or missing towels as losses.
+11. **"On order" status.** Without it, low-stock alerts keep nagging about items already ordered, or two managers order the same thing. Phase 3 adds ordered → received.
+12. **Receiving deliveries.** When a box arrives, staff check it in against what was ordered. That adds the stock and closes the order (Phase 3).
+13. **The initial data load is the biggest project risk.** Expect several hundred items. Plan a spreadsheet import, a fast "add item with photo" flow on a phone, and a 1–2 week rollout taking one area per day.
+14. **Process ownership.** Software won't count shelves by itself. Assign areas to roles (e.g. front desk counts Front Area on Mondays).
+15. **Accounts owned by the club, not a person.** Create every service account (Supabase, GitHub, hosting, email) under a club-controlled email address with two-factor authentication, and keep a second admin, so the system doesn't leave with an employee.
+
+### Scope & compliance
+16. **Missing categories:** *Golf & Simulator* (balls, tees, gloves, hitting mats, screens, projector bulbs), *Bar & Beverage* (speakeasy), *Laundry Supplies* (detergent, softener). Also note that "Speakeasy › bar" appears twice in the draft list.
+17. **Retail merchandise and bar stock are different.** Merchandise sold to members is normally tracked in the point-of-sale system (cost, price, sales). Proposed default: bar supplies tracked by bottle/case here; retail-for-sale stays in the POS.
+18. **Chemical safety data sheets.** Pool, cold plunge, and cleaning chemicals require Safety Data Sheets that staff can access (OSHA Hazard Communication). Attaching the SDS PDF to the item page puts it one tap away. Expiry dates for first-aid supplies and chemicals come in Phase 4.
+19. **Spotty Wi-Fi** in back closets and locker rooms. Phase 1 makes failed saves obvious and retryable. Full offline mode is a Phase 4 option.
+20. **Backups.** Supabase's free plan doesn't include restorable automatic backups. Plan to move to Pro (~$25/mo) at go-live, plus a weekly spreadsheet export as a belt-and-braces copy.
+21. **More than one club?** If a second location is possible, a "site" layer is cheap to add now and painful to retrofit later.
+
+---
+
+## 3. Technology stack
+
+### Recommendation
+
+| Layer | Choice | Why |
+|-------|--------|-----|
+| App (what people see) | **React + TypeScript**, built with Vite, styled with Tailwind CSS | The most widely used web stack, with the largest pool of developers if you ever hire help. TypeScript catches mistakes before they reach staff. |
+| Mobile | **Installable web app (PWA)** | One app for phones, tablets, and desktops. Staff "Add to Home Screen" and it opens like a native app. No App Store and no developer fees. Supports camera (photos, QR). |
+| Database, logins, photos | **Supabase** (hosted PostgreSQL) | A real relational database, built-in logins, photo storage, scheduled jobs, and server functions for email in one service. Permissions are enforced *inside the database*. Has a spreadsheet-like admin view as a safety net. |
+| Hosting | **Cloudflare Pages** | Free and permits commercial use. Auto-deploys when code changes. |
+| Email (Phase 3) | **Resend** | Free tier covers daily digests easily. Needs a DNS record on your domain. |
+| Code storage | **GitHub** (private repo) | Free, with version history of every change. |
+| Address | e.g. `inventory.bermudaclubs.com` | Free if you control the domain's DNS. |
+
+### Costs
+Based on published pricing as I know it; I'll re-verify before you sign up for anything.
+
+| Service | During build | In production | Notes |
+|---------|-------------|---------------|-------|
+| Supabase | $0 | **$25/mo recommended** | Free: 500 MB database (plenty), 1 GB photos (~5,000 compressed photos), pauses after 7 days without use, no restorable backups. Pro removes pausing and adds daily backups. |
+| Cloudflare Pages | $0 | $0 | |
+| GitHub | $0 | $0 | |
+| Resend | $0 | $0 | Free tier ~3,000 emails/month. |
+| **Total** | **$0** | **~$25/mo** (or $0 if you accept the free-tier limits) | No per-user fees: add as many staff as you like. |
+
+### Alternatives considered
+
+| Option | Verdict |
+|--------|---------|
+| **Buy instead of build** (Sortly, inFlow, etc.) | Honest consultant note: these cover ~80% of this out of the box (nested locations, QR labels, alerts). Tradeoffs: per-user monthly pricing (typically tens to low hundreds of dollars/mo), a generic look, and no club-specific workflows (towel pars, sims, SDS, your categories). Building wins on fit, brand, data ownership, and running cost, but someone has to maintain it. |
+| Google Sheets / AppSheet | Fast and cheap, but this is exactly the spreadsheet feel you want to avoid. Weak permissions and history. |
+| Next.js on Vercel | Excellent tech, but Vercel's free plan is for non-commercial use, so a business would pay ~$20/mo per developer seat. Gains nothing we need. |
+| Firebase | Comparable free tier, but its document database is a poorer fit for relational inventory data and reporting. |
+| Self-hosted server (VPS, PocketBase) | Cheapest at scale, but you own security patches, uptime, and backups. Not worth it for one club. |
+
+**Why no custom server?** The app talks directly to Supabase, and the database enforces who can do what. With no server to rent, patch, or monitor, the remaining moving parts are the app files and the database.
+
+---
+
+## 4. Database structure
+
+The diagram shows how tables relate; field lists follow below.
+
+```
+locations (tree, ≤ 6 levels) ──┐
+                               ├──< stock (item × location → quantity) >── items ── categories
+                               │                                             │   └─ vendors
+                               └──< inventory_transactions (ledger) >────────┘
+items ──< assets (individually tagged durables) ──< maintenance_records
+issue_reports → item / asset / location
+profiles (people + roles) → stamped on every change
+```
+
+### Phase 1 tables
+
+**`profiles`**: one row per person who uses the system.
+| Field | Notes |
+|-------|-------|
+| id | Linked to their login |
+| full_name, display_name | |
+| role | `admin` · `manager` · `staff` |
+| is_active | Deactivate leavers; their history stays |
+| created_at | |
+
+**`locations`**: the place tree.
+| Field | Notes |
+|-------|-------|
+| id, name, description | |
+| parent_id | Empty = top level (e.g. "Front Area") |
+| depth | 1–6, enforced by the database |
+| full_path | Kept up to date automatically: "Front Area › Front Desk › Top Cabinet" |
+| sort_order | Your preferred display order |
+| qr_code | Short unique code used in the location's QR link |
+| photo | Optional: a photo of the closet helps new staff |
+| is_archived, created_at, updated_at | |
+
+**`categories`**: id, name, description, icon, sort_order, is_archived.
+
+**`vendors`**: id, name, website, contact name, email, phone, account number, notes, is_archived.
+
+**`items`**: the catalog (what something *is*).
+| Field | Notes |
+|-------|-------|
+| id, name | Required |
+| category_id | |
+| item_type | `consumable` · `asset` |
+| asset_tracking | For assets: `group` (count only) · `individual` (each tagged) |
+| aliases | Search nicknames: "TP, loo roll" |
+| unit | each, bottle, roll, box, pair… |
+| order_unit, units_per_order | e.g. case, 48 |
+| par_level | Minimum before alert, club-wide. Empty = no alert |
+| restock_to | Ideal quantity after reordering |
+| is_reordered | Off for items you don't rebuy |
+| vendor_id, vendor_sku, purchase_url | Reorder links |
+| unit_cost | Optional, visible to managers only |
+| photo, notes | |
+| is_archived, created_at, updated_at, updated_by | |
+
+**`stock`**: how many of an item are at a location.
+| Field | Notes |
+|-------|-------|
+| item_id + location_id | Unique pair |
+| quantity | Current balance, only changed via the ledger |
+| location_par | Optional: e.g. each bathroom keeps 6 rolls (used in Phase 3) |
+| last_counted_at, updated_at, updated_by | |
+
+**`inventory_transactions`**: the permanent ledger.
+| Field | Notes |
+|-------|-------|
+| id, item_id, location_id | |
+| type | `initial` · `take` · `add` · `receive` · `count` · `move_out` · `move_in` · `damaged` · `lost` · `found` · `correction` |
+| quantity_change, quantity_before, quantity_after | `count` records the difference automatically, which becomes a *discrepancy* when large |
+| note | Why |
+| user_id, created_at | Who and when |
+| move_group_id | Links the two halves of a move |
+| purchase_order_line_id, audit_id | Filled in by Phases 3–4 |
+
+Rule: ledger rows are never edited or deleted. A mistake is fixed with a `correction` entry, so the history always explains itself.
+
+### Phase 2 tables
+- **`assets`**: id, item_id, asset_tag (e.g. BC-0042), serial_number, model, location_id, condition (excellent / good / fair / poor / out of service), status (in service / in repair / missing / retired), purchase_date, purchase_price, vendor_id, warranty_expires, photo, notes.
+- **`maintenance_records`**: asset_id, date, type (inspection / service / repair / cleaning), description, cost, performed_by, next_due, created_by.
+- **`issue_reports`**: type (missing / damaged / misplaced / running out / other), item / asset / location, description, photo, status (open / in progress / resolved / dismissed), reported_by/at, resolved_by/at, resolution_note.
+
+### Phase 3 tables
+- **`purchase_orders`**: vendor, status (draft / ordered / partly received / received / cancelled), ordered_by/at, expected date, order reference, notes.
+- **`purchase_order_lines`**: item, quantity ordered (in order units), quantity received, unit cost.
+- **`notification_settings`** and **`notification_log`**: who gets which alerts, and what was already sent, to prevent repeat nagging.
+
+### Phase 4 tables
+- **`audits`** and **`audit_counts`**: a scoped count (e.g. "Closet 1, Dec 15") storing expected vs. counted per item, variance, and approval.
+- **`attachments`**: SDS sheets, manuals, receipts, and warranties linked to items or assets.
+
+### Rules the database enforces (not just the screens)
+- Locations: at most 6 levels deep, and no location can sit inside itself.
+- A location still holding stock can't be archived until the items are moved.
+- Quantities change **only** through one database function that writes the ledger row and updates stock together, so they can never disagree.
+- Quantities can't go below zero. The app prompts for a count instead.
+- Every change is stamped with who and when.
+
+### Search
+PostgreSQL full-text search plus typo tolerance (trigram matching) across item name, aliases, category, and location path. Results answer "where is it?" directly: item, photo, and each location with its quantity.
+
+---
+
+## 5. Application architecture
+
+```
+ Phones · Tablets · Desktops  (browser, or installed to home screen)
+                 │  HTTPS
+                 ▼
+   Bermuda Inventory web app (React)  ── hosted on Cloudflare Pages
+                 │  signed-in user's secure token
+                 ▼
+ ┌─────────────────────── Supabase ───────────────────────┐
+ │  Auth ........ sign-in, roles                          │
+ │  PostgreSQL .. all data + permission rules + ledger    │
+ │  Storage ..... item, location & issue photos           │
+ │  Scheduler ... daily low-stock check (Phase 3)         │
+ │  Functions ... emails, digests (Phase 3) ──────────────┼──► Resend (email)
+ └────────────────────────────────────────────────────────┘
+```
+
+### One app, two experiences
+Both experiences share one codebase and one login; navigation adapts to the person's role.
+
+**Staff (designed for phones first)**
+- **Home:** a large "What are you looking for?" search box, with tiles for *Scan QR*, *Running low*, *Report a problem*, and *My recent activity*.
+- **Item page:** photo, every location with its quantity, and big buttons: **Take · Add · Count · Move · Report**.
+- **Location page** (the QR code target): everything stored there, grouped by category, with "Count this shelf."
+- **Running low:** what needs restocking from storage.
+- **Report a problem:** type, item/location, note, optional photo.
+
+**Management (designed for desktop, works on tablets)**
+- **Dashboard:** items below par, out of stock, open issues, recent activity, stock by location and by category.
+- **Inventory table:** filter by location, category, type, or status; sort; search; export to spreadsheet.
+- **Item editor:** all fields, photo, links, par levels.
+- **Locations:** a tree view with add, rename, move, reorder, duplicate, and archive.
+- **Categories, Vendors, Users & roles, Settings.**
+- **Activity log:** filter by person, item, location, or date.
+- **Discrepancies & issues:** review and resolve.
+- **Reorder list** (Phase 3): grouped by vendor, with purchase links and suggested quantities.
+
+### QR codes are free if links are designed now
+Every location gets a permanent short link such as `/l/K7Q2`. A QR code is just that link printed on a label, so **any phone camera** opens the right shelf without a special scanner. Phase 4 adds printable label sheets and an in-app scanner; the groundwork is laid in Phase 1.
+
+### Project layout
+```
+bermuda-inventory/
+  supabase/migrations/   database structure, versioned step by step
+  supabase/functions/    email + scheduled jobs (Phase 3)
+  src/features/          items, locations, stock, search, issues, reports, admin
+  src/components/        shared design system (buttons, tables, badges…)
+  docs/                  this plan, setup guide, staff quick-start
+```
+
+---
+
+## 6. Employee access & permissions
+
+### Roles
+| Capability | Staff | Manager | Admin (you) |
+|-----------|:----:|:------:|:----------:|
+| Search; see items, locations, quantities | ✓ | ✓ | ✓ |
+| Take / Add / Count / Move stock | ✓ | ✓ | ✓ |
+| Receive deliveries | ✓ | ✓ | ✓ |
+| Report missing / damaged / misplaced | ✓ | ✓ | ✓ |
+| See what's running low | ✓ | ✓ | ✓ |
+| See own activity | ✓ | ✓ | ✓ |
+| See everyone's activity, reports, discrepancies | | ✓ | ✓ |
+| Resolve issues; approve count discrepancies | | ✓ | ✓ |
+| Add / edit items, par levels, vendors, purchase links | | ✓ | ✓ |
+| See costs and spend | | ✓ | ✓ |
+| Manage locations & categories | | | ✓ |
+| Manage users & roles, settings | | | ✓ |
+| Permanently delete anything | | | ✓ |
+
+These rules are enforced **in the database** (Supabase "row-level security"), not just by hiding buttons. A tech-savvy user can't get around them.
+
+### Sign-in options
+| Option | Verdict |
+|--------|---------|
+| A. Email + password for everyone | Standard, but hourly staff forget passwords, and not everyone wants to use a personal email. |
+| **B. Individual accounts, quick sign-in (recommended)** | Managers and admins use email + password. Staff are added by name (no email needed) and sign in with a username and 6-digit PIN. Devices stay signed in. On shared club devices there's a POS-style **"Who's using this?"** screen: tap your name, enter your PIN. Repeated wrong PINs lock the account temporarily. |
+| C. One shared "staff" login | Not recommended: it defeats activity tracking, one of your core goals. |
+
+Phase 1 ships with admin/manager email sign-in (you're the main user while loading data). Staff PIN sign-in and the shared-device screen arrive in Phase 2, when staff workflows go live.
+
+---
+
+## 7. Phased build plan
+
+Each phase ends with a working, deployed app that you test with real data before the next phase begins.
+
+### Phase 0: Setup
+- Install developer tools on this PC (Node.js, Git).
+- Create club-owned accounts: GitHub, Supabase, Cloudflare. I walk you through each step; you hold the passwords.
+- Project skeleton, Bermuda design theme, and a first deploy to a private staging link.
+
+### Phase 1: Core inventory
+- Sign-in with roles (admin / manager / staff).
+- Location tree up to 6 levels: add, rename, move, reorder, duplicate, archive. Pre-loaded with your list.
+- Categories and vendors: add, edit, archive. Pre-loaded with your categories plus the suggested additions.
+- Items with all fields, photo from phone camera or computer, consumable vs. asset.
+- Per-location quantities, recorded in the ledger from day one, so history starts immediately.
+- **"Where is it?" search** with typo tolerance and aliases.
+- Location browser (Location → Category → Item), which becomes the QR target later.
+- Management dashboard: totals by location and category, low-stock badges, recent changes.
+- Spreadsheet import (for the initial load) and export.
+
+**Done when:** your real inventory is loaded and anyone can find any item in under 10 seconds.
+
+### Phase 2: Employee workflows & history
+- Staff home screen designed for phones; installable to the home screen.
+- Take / Add / Count / Move in two taps, with a short undo window.
+- Report missing / damaged / misplaced with a photo; manager issue queue.
+- Activity history per item, location, and person.
+- Staff PIN sign-in and shared-device "switch user."
+- Asset details: condition, serial number, warranty, maintenance log.
+
+### Phase 3: Par levels, alerts & reordering
+- Club-wide par and restock-to per item, plus optional per-location par.
+- Two lists: **Restock from storage** (location low) and **Reorder from vendor** (club-wide low).
+- Reorder list grouped by vendor, with purchase links and suggested quantity rounded to cases.
+- Mark ordered → on order → receive delivery (adds stock automatically).
+- Daily or weekly email digest to management, with no repeat nagging. Items marked "not reordered" are excluded.
+
+### Phase 4: QR codes, audits, reporting & automation
+- Printable QR label sheets for locations and asset tags; in-app scanner.
+- Audits / cycle counts: expected vs. counted, variance review and approval.
+- Reports: usage over time, spend by category and vendor, shrinkage, inventory value.
+- Expiry tracking, SDS and manual attachments, maintenance reminders.
+- Optional: offline mode, multi-site.
+
+---
+
+## 8. Design direction
+
+Drawn from the Bermuda Club logo: pink golf ball, turf green-teal, script "Club." The goal is refined and resort-like, never warehouse-like.
+
+| Role | Color | Use |
+|------|-------|-----|
+| Bermuda Pink | `#F283A5` | Signature accent: logo, active navigation, highlights |
+| Pink Blush | `#FCE8EF` | Soft backgrounds, selected rows |
+| Bermuda Teal | `#63B9B1` | Secondary accent, "in stock" indicators |
+| Deep Lagoon | `#1E5E59` | Primary buttons, headers, links (7.5:1 contrast on white) |
+| Pink Sand | `#FBF7F3` | Page background |
+| Ink | `#1F2A30` | Body text |
+
+**Accessibility notes**
+- The logo pink and teal are too light for text on white (~2.4:1 contrast), so they're used as accents, never for words. Text and buttons use Deep Lagoon and Ink.
+- Stock status always pairs **color + icon + word**: **In stock** (teal ●), **Low** (amber ▲ `#B7791F`), **Out** (red ■ `#B42318`). Brand pink is never used for warnings, so "pink" never reads as "problem."
+
+**Typography:** an elegant serif for headings (e.g. Cormorant Garamond) and a highly legible sans-serif for the interface and tables (Inter), with aligned numerals for quantities. Both are free Google Fonts.
+
+**Feel:** generous white space, soft card surfaces, thin dividers, and the logo top-left. Minimal shadows and no gimmicky animation. Tap targets of at least 44 px for staff on phones.
+
+---
+
+## 9. Open questions (current)
+1. Will hourly staff use their own phones, shared club devices, or both?
+2. Is there, or could there be, more than one Bermuda Club location?
+3. Should retail merchandise sold to members and speakeasy bar stock be tracked here?
+4. OK to install Node.js and Git on this PC, and to set up club-owned Supabase / GitHub / Cloudflare accounts for Phase 0?
