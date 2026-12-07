@@ -30,7 +30,7 @@ const TILES: Tile[] = [
   { label: "Locations", hint: "Rooms, closets and shelves, up to 6 levels deep", icon: MapPin, to: "/manage/locations", adminOnly: true },
   { label: "Categories", hint: "How items are grouped, like Cleaning or Retail", icon: LayoutGrid, to: "/manage/categories", adminOnly: true },
   { label: "Vendors", hint: "Where you buy from, with contacts and account numbers", icon: Truck, to: "/manage/vendors" },
-  { label: "Items", hint: "Everything you track, with photos and quantities", icon: Package, phase: "1C" },
+  { label: "Items", hint: "Everything you track, with photos and quantities", icon: Package, to: "/manage/items" },
   { label: "Dashboard", hint: "Totals, low stock and recent changes", icon: ChartColumn, phase: "1E" },
   { label: "People", hint: "Invite staff and set roles. For now, add people in Supabase.", icon: Users, phase: "2", adminOnly: true },
 ];
@@ -41,7 +41,7 @@ export function ManageHomePage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Manage" title="Set up the club" description="Organise where things live and how they're grouped. Items and the dashboard arrive in the next steps." />
+      <PageHeader eyebrow="Manage" title="Set up the club" description="Organise where things live, how they're grouped, and everything you keep in stock. The dashboard arrives in step 1E." />
       <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
         {tiles.map((tile) => {
           const Icon = tile.icon;

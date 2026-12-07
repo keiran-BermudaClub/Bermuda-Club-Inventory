@@ -18,6 +18,8 @@
 | Dec 7, 2026 | **Accounts are created by an admin, not by public sign-up.** | Public sign-up is turned off in Supabase. The very first account becomes the admin automatically. |
 | Dec 7, 2026 | **Hosted as a Cloudflare Worker, not Pages.** | Cloudflare's current setup flow creates a Worker with static assets. Same cost ($0), same auto-deploy from GitHub. Staging link: https://bermuda-club-inventory.keiran-adc.workers.dev. Security headers are in `public/_headers`. |
 | Dec 7, 2026 | **Database changes deploy from GitHub.** | Supabase is connected to the GitHub repository, so a new file in `supabase/migrations` goes live on the database within about a minute of being pushed to `main`. Every change is tested locally first (`npm run test:db`). |
+| Dec 7, 2026 | **Photos are shrunk on the phone, then stored in a Supabase "photos" bucket.** | Each photo becomes a ~150–300 KB picture plus a ~15 KB thumbnail, so the free 1 GB holds thousands. Only managers and admins can add or remove photos. Photos are viewable by direct link (long random addresses, never listed anywhere); item photos aren't sensitive, and this keeps them fast and cacheable. Sensitive photos (e.g. issue reports in Phase 2) will use a separate private bucket. |
+| Dec 7, 2026 | **No two active items share a name; items with stock on hand can't be archived.** | Avoids "which Shampoo?" confusion in search. Archived names can be reused. Same "count it out first" rule as locations. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -26,8 +28,8 @@ Each step ends with something you can use on the live site.
 |------|--------------|--------|
 | **1A. Database & sign-in** | All Phase 1 tables, security rules and history ledger; your locations and categories pre-loaded; sign-in screen and your admin account | Done (Dec 7) |
 | **1B. Locations & categories** | Location tree manager (add, rename, move, reorder, duplicate, archive); categories and vendors | Done (Dec 7) |
-| **1C. Items & stock** | Item editor with photo; place items in locations; set quantities | Next |
-| **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels | |
+| **1C. Items & stock** | Item editor with photo; place items in locations; set quantities | Done (Dec 7) |
+| **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels | Next |
 | **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export | |
 
 ---

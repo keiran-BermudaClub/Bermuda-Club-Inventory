@@ -9,30 +9,9 @@ import { buttonClasses, Card, PageHeader } from "../../components/ui";
 import type { Tables } from "../../lib/database.types";
 import { cn } from "../../lib/cn";
 import { friendlyError, must, supabase } from "../../lib/supabase";
+import { displayHost, normaliseWebsite } from "../../lib/urls";
 
 type Vendor = Tables<"vendors">;
-
-/** "amazon.com" → "https://amazon.com"; returns null for blank, throws for nonsense. */
-function normaliseWebsite(input: string): string | null {
-  const value = input.trim();
-  if (!value) return null;
-  const withScheme = /^https?:\/\//i.test(value) ? value : `https://${value}`;
-  try {
-    const url = new URL(withScheme);
-    if (!url.hostname.includes(".")) throw new Error();
-    return url.toString();
-  } catch {
-    throw new Error("That website address doesn't look right. Try something like amazon.com.");
-  }
-}
-
-function displayHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
 
 export function ManageVendorsPage() {
   const toast = useToast();

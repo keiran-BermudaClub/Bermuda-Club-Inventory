@@ -5,6 +5,9 @@ import { ManageHomePage } from "./pages/manage/ManageHomePage";
 import { ManageLocationsPage } from "./pages/manage/ManageLocationsPage";
 import { ManageCategoriesPage } from "./pages/manage/ManageCategoriesPage";
 import { ManageVendorsPage } from "./pages/manage/ManageVendorsPage";
+import { ManageItemsPage } from "./pages/manage/ManageItemsPage";
+import { ItemEditorPage } from "./pages/manage/ItemEditorPage";
+import { ItemPage } from "./pages/ItemPage";
 import { HomePage } from "./pages/HomePage";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { StyleGuidePage } from "./pages/StyleGuidePage";
@@ -52,8 +55,13 @@ export const router = createBrowserRouter([
           { path: "locations", element: <AdminsOnly><ManageLocationsPage /></AdminsOnly> },
           { path: "categories", element: <AdminsOnly><ManageCategoriesPage /></AdminsOnly> },
           { path: "vendors", element: <ManagersOnly><ManageVendorsPage /></ManagersOnly> },
+          { path: "items", element: <ManagersOnly><ManageItemsPage /></ManagersOnly> },
+          { path: "items/new", element: <ManagersOnly><ItemEditorPage /></ManagersOnly> },
+          { path: "items/:id/edit", element: <ManagersOnly><ItemEditorPage /></ManagersOnly> },
         ],
       },
+      // Everyone signed in can see an item and update its quantities.
+      { path: "items/:id", element: <ItemPage /> },
       { path: "account", element: <AccountPage /> },
       { path: "style", element: <StyleGuidePage /> },
       { path: "status", element: <StatusPage /> },

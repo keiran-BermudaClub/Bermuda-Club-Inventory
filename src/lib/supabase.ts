@@ -28,10 +28,14 @@ export async function checkSupabaseHealth(): Promise<true> {
   return true;
 }
 
+/** The data of a successful response: a list, a row, or `row | null` for maybeSingle(). */
+type SuccessData<R> = R extends { error: null; data: infer D } ? D : never;
+type MustData<R extends { data: unknown }> = [SuccessData<R>] extends [never] ? NonNullable<R["data"]> : SuccessData<R>;
+
 /** Throws the error from a Supabase response, so React Query / try-catch can handle it. */
-export function must<T>(result: { data: T | null; error: unknown }): T {
+export function must<R extends { data: unknown; error: unknown }>(result: R): MustData<R> {
   if (result.error) throw result.error;
-  return result.data as T;
+  return result.data as MustData<R>;
 }
 
 /** Turns Supabase / network errors into plain-English messages for staff. */
@@ -47,6 +51,16 @@ export function friendlyError(error: unknown): string {
   }
   if (/categories_name_key/.test(message)) return "A category with that name already exists.";
   if (/vendors_name_key/.test(message)) return "A vendor with that name already exists.";
+  if (/items_name_key/.test(message)) {
+    return "There's already an item with that name. Use a more specific name, like “Shampoo – lavender”.";
+  }
+  if (/items_barcode_key/.test(message)) return "Another item already has that barcode.";
+  if (/items_purchase_url_check/.test(message)) return "The purchase link should start with https://";
+  if (/maximum allowed size|payload too large|entity too large/i.test(message)) {
+    return "That photo is too large. Try a different one.";
+  }
+  if (/mime type|invalid_mime/i.test(message)) return "That kind of file can't be used as a photo.";
+  if (/invalid input syntax for type (numeric|integer)/i.test(message)) return "Please enter a number.";
   if (/row-level security|permission denied/i.test(message)) {
     return "You don't have permission to do that. Ask an admin if you think you should.";
   }

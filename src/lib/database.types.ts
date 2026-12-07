@@ -681,6 +681,62 @@ export type Database = {
       }
       reorder_categories: { Args: { p_ids: string[] }; Returns: undefined }
       reorder_locations: { Args: { p_ids: string[] }; Returns: undefined }
+      save_item: {
+        Args: {
+          p_aliases?: string[]
+          p_barcode?: string
+          p_category_id?: string
+          p_description?: string
+          p_first_location_id?: string
+          p_first_quantity?: number
+          p_id?: string
+          p_item_type?: Database["public"]["Enums"]["item_type"]
+          p_name: string
+          p_notes?: string
+          p_order_unit?: string
+          p_par_level?: number
+          p_photo_path?: string
+          p_purchase_url?: string
+          p_retail_price?: number
+          p_site_id?: string
+          p_unit?: string
+          p_unit_cost?: number
+          p_units_per_order?: number
+          p_vendor_id?: string
+          p_vendor_sku?: string
+        }
+        Returns: {
+          aliases: string[]
+          asset_tracking: Database["public"]["Enums"]["asset_tracking"]
+          barcode: string | null
+          category_id: string | null
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          is_archived: boolean
+          item_type: Database["public"]["Enums"]["item_type"]
+          name: string
+          notes: string | null
+          order_unit: string | null
+          photo_path: string | null
+          purchase_url: string | null
+          retail_price: number | null
+          search_text: string
+          unit: string
+          units_per_order: number | null
+          updated_at: string
+          updated_by: string | null
+          vendor_id: string | null
+          vendor_sku: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "items"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       set_location_par: {
         Args: { p_item_id: string; p_location_id: string; p_par: number }
         Returns: {

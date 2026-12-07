@@ -54,7 +54,7 @@ function QuickActionTile({ action }: { action: QuickAction }) {
 }
 
 export function HomePage() {
-  const { profile } = useAuth();
+  const { profile, isManager } = useAuth();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const name = firstName(profile);
@@ -103,8 +103,17 @@ export function HomePage() {
           role="status"
           className="mt-4 max-w-2xl rounded-xl border border-line bg-white px-4 py-3 text-sm text-ink-muted"
         >
-          Search goes live in Phase 1, once items are loaded. You searched for{" "}
+          Search arrives in the next step (1D). You searched for{" "}
           <span className="font-medium text-ink">“{submitted}”</span>.
+          {isManager && (
+            <>
+              {" "}For now, find items in{" "}
+              <Link to="/manage/items" className="font-medium text-lagoon hover:underline">
+                Manage › Items
+              </Link>
+              .
+            </>
+          )}
         </p>
       )}
 
