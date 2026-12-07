@@ -1,0 +1,19 @@
+# Security and caching rules for the live site.
+# Cloudflare reads this file automatically on every deploy; it does nothing locally.
+#
+# Content-Security-Policy: the browser only runs code and talks to servers on this
+# list (this site + our Supabase project), so injected scripts can't steal a session.
+# If the Supabase project ever changes, update the two supabase.co addresses below.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avuhfmrgrtvpkuvddvcv.supabase.co; font-src 'self' data:; connect-src 'self' https://avuhfmrgrtvpkuvddvcv.supabase.co wss://avuhfmrgrtvpkuvddvcv.supabase.co; manifest-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=()
+  Strict-Transport-Security: max-age=31536000
+  X-Robots-Tag: noindex, nofollow
+
+# Built files have a fingerprint in their name, so browsers can keep them for a year.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
