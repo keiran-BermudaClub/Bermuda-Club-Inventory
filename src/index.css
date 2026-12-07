@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+/*
+ * Bermuda Club design tokens.
+ * Brand pink and teal come straight from the logo. They are accents only:
+ * both are too light for text on white (~2.4:1), so text and buttons use
+ * Lagoon and Ink. Stock status colors are deliberately NOT pink, so the
+ * brand color never reads as "problem".
+ */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Cormorant Garamond", ui-serif, Georgia, "Times New Roman", serif;
+
+  /* Brand */
+  --color-bermuda-pink: #f283a5;
+  --color-blush: #fce8ef;
+  --color-pink-deep: #a23a62; /* readable pink for small text on blush */
+  --color-bermuda-teal: #63b9b1;
+  --color-lagoon: #1e5e59;
+  --color-lagoon-dark: #164844;
+  --color-lagoon-tint: #e4f2f0;
+
+  /* Neutrals */
+  --color-sand: #fbf7f3;
+  --color-sand-deep: #f3ece4;
+  --color-ink: #1f2a30;
+  --color-ink-muted: #5b666c;
+  --color-line: #e8e1d9;
+
+  /* Stock status: always paired with an icon and a word */
+  --color-ok: #1e6b63;
+  --color-ok-tint: #e4f2f0;
+  --color-low: #8a5a0b;
+  --color-low-icon: #b7791f;
+  --color-low-tint: #fdf3dc;
+  --color-out: #b42318;
+  --color-out-dark: #941d14;
+  --color-out-tint: #fdecea;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-sand font-sans text-ink antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-lagoon);
+    outline-offset: 2px;
+  }
+}
+
+/* Small uppercase label above headings */
+@utility eyebrow {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+/* Aligned digits for quantities in tables */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
