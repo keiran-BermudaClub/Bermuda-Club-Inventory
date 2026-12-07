@@ -1,22 +1,17 @@
-import { Link, NavLink, Outlet } from "react-router";
-import {
-  LayoutDashboard,
-  MapPin,
-  Search,
-  Settings2,
-  TriangleAlert,
-  type LucideIcon,
-} from "lucide-react";
+import { NavLink, Outlet } from "react-router";
+import { LayoutDashboard, MapPin, Search, TriangleAlert, type LucideIcon } from "lucide-react";
 import { BrandMark } from "./BrandMark";
+import { Avatar } from "./ui";
 import { appEnv, cn } from "../lib/cn";
+import { initials, ROLE_LABELS, useAuth } from "../lib/auth";
 
-type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean };
+type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; managersOnly?: boolean };
 
 const NAV: NavItem[] = [
   { to: "/", label: "Find", icon: Search, end: true },
   { to: "/locations", label: "Locations", icon: MapPin },
   { to: "/low-stock", label: "Running low", icon: TriangleAlert },
-  { to: "/manage", label: "Manage", icon: LayoutDashboard },
+  { to: "/manage", label: "Manage", icon: LayoutDashboard, managersOnly: true },
 ];
 
 const ENV_LABELS: Record<string, string> = {
@@ -37,14 +32,23 @@ function EnvBadge() {
 }
 
 export function AppShell() {
+  const auth = useAuth();
+  const nav = NAV.filter((item) => !item.managersOnly || auth.isManager);
+  const myInitials = initials(auth.profile);
+  // Only worth showing once there is more than one club to choose from.
+  const siteLabel = auth.sites.length > 1 ? auth.currentSite?.name : undefined;
+
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_1fr]">
       {/* Desktop / tablet-landscape sidebar */}
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-white/60 px-5 py-7 lg:flex">
         <BrandMark />
+        {siteLabel && (
+          <p className="mt-4 rounded-lg bg-lagoon-tint px-3 py-1.5 text-sm font-medium text-lagoon">{siteLabel}</p>
+        )}
 
         <nav aria-label="Main" className="mt-10 flex flex-col gap-1">
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -70,14 +74,25 @@ export function AppShell() {
           ))}
         </nav>
 
-        <div className="mt-auto flex flex-col items-start gap-1 border-t border-line pt-5 text-sm">
-          <Link to="/style" className="rounded-lg px-3 py-1.5 text-ink-muted hover:bg-sand-deep hover:text-ink">
-            Style guide
-          </Link>
-          <Link to="/status" className="rounded-lg px-3 py-1.5 text-ink-muted hover:bg-sand-deep hover:text-ink">
-            System status
-          </Link>
-          <div className="mt-3 px-3">
+        <div className="mt-auto border-t border-line pt-5">
+          <NavLink
+            to="/account"
+            className={({ isActive }) =>
+              cn(
+                "flex items-center gap-3 rounded-xl px-2 py-2 transition-colors",
+                isActive ? "bg-blush" : "hover:bg-sand-deep",
+              )
+            }
+          >
+            <Avatar initials={myInitials} />
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-sm font-medium text-ink">
+                {auth.profile?.full_name || "Your account"}
+              </span>
+              <span className="block text-xs text-ink-muted">{auth.role ? ROLE_LABELS[auth.role].label : ""}</span>
+            </span>
+          </NavLink>
+          <div className="mt-4 px-2">
             <EnvBadge />
           </div>
         </div>
@@ -89,15 +104,20 @@ export function AppShell() {
           <BrandMark compact />
           <div className="flex items-center gap-2">
             <EnvBadge />
-            <Link
-              to="/status"
-              aria-label="System status and settings"
-              className="flex size-10 items-center justify-center rounded-xl text-ink-muted hover:bg-sand-deep"
+            <NavLink
+              to="/account"
+              aria-label="Your account and settings"
+              className="flex size-10 items-center justify-center rounded-full hover:bg-sand-deep"
             >
-              <Settings2 aria-hidden className="size-5" strokeWidth={1.75} />
-            </Link>
+              <Avatar initials={myInitials} />
+            </NavLink>
           </div>
         </header>
+        {siteLabel && (
+          <p className="border-b border-line bg-lagoon-tint px-4 py-1.5 text-center text-xs font-medium text-lagoon lg:hidden">
+            {siteLabel}
+          </p>
+        )}
 
         <main className="flex-1 px-4 pb-28 pt-7 sm:px-6 lg:px-12 lg:pb-14 lg:pt-12">
           <div className="mx-auto max-w-5xl">
@@ -111,8 +131,8 @@ export function AppShell() {
         aria-label="Main"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
-        <ul className="mx-auto grid max-w-lg grid-cols-4">
-          {NAV.map((item) => (
+        <ul className={cn("mx-auto grid max-w-lg", nav.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+          {nav.map((item) => (
             <li key={item.to}>
               <NavLink
                 to={item.to}

@@ -1,0 +1,140 @@
+import type { ReactNode } from "react";
+import { Link, Navigate, useLocation } from "react-router";
+import { LogOut, RefreshCw } from "lucide-react";
+import { useAuth } from "../lib/auth";
+import { friendlyError, isSupabaseConfigured } from "../lib/supabase";
+import { buttonClasses } from "./ui";
+
+/** Full-screen centred layout used by the sign-in page and the "can't continue" screens. */
+export function CenteredScreen({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-sand px-5 py-12">
+      <div className="w-full max-w-sm">{children}</div>
+    </div>
+  );
+}
+
+function LogoHeading() {
+  return (
+    <div className="mb-8 flex flex-col items-center text-center">
+      <img src="/logo-badge.png" alt="" width={88} height={88} className="size-22" />
+      <p className="mt-4 font-display text-3xl font-semibold text-ink">Bermuda Club</p>
+      <p className="mt-0.5 text-[0.7rem] font-semibold uppercase tracking-[0.24em] text-ink-muted">Inventory</p>
+    </div>
+  );
+}
+
+export function BrandedScreen({ children }: { children: ReactNode }) {
+  return (
+    <CenteredScreen>
+      <LogoHeading />
+      {children}
+    </CenteredScreen>
+  );
+}
+
+/** Shown while we check whether this phone/computer is already signed in. */
+function LoadingScreen() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-sand" role="status" aria-live="polite">
+      <img src="/logo-badge.png" alt="" width={72} height={72} className="size-18 animate-pulse" />
+      <span className="sr-only">Loading…</span>
+    </div>
+  );
+}
+
+function MessageCard(props: { title: string; children: ReactNode; actions?: ReactNode }) {
+  return (
+    <BrandedScreen>
+      <div className="rounded-2xl border border-line bg-white p-6 text-center">
+        <h1 className="font-display text-2xl font-semibold text-ink">{props.title}</h1>
+        <div className="mt-2 text-sm leading-relaxed text-ink-muted">{props.children}</div>
+        {props.actions && <div className="mt-6 flex flex-col gap-2">{props.actions}</div>}
+      </div>
+    </BrandedScreen>
+  );
+}
+
+/**
+ * Wraps every page that needs a signed-in, active person.
+ * Signed-out visitors are sent to /sign-in and brought back afterwards.
+ */
+export function RequireAuth({ children }: { children: ReactNode }) {
+  const auth = useAuth();
+  const location = useLocation();
+
+  if (!isSupabaseConfigured) {
+    return (
+      <MessageCard title="Not connected yet">
+        The app can't find its database settings. Add the Supabase values to <code>.env.local</code> (see
+        docs/SETUP_ACCOUNTS.md), then restart.
+      </MessageCard>
+    );
+  }
+
+  if (auth.status === "loading") return <LoadingScreen />;
+
+  if (auth.status === "signed-out") {
+    return <Navigate to="/sign-in" replace state={{ from: location }} />;
+  }
+
+  if (auth.profileStatus === "loading") return <LoadingScreen />;
+
+  const signOutButton = (
+    <button type="button" onClick={() => auth.signOut()} className={buttonClasses("secondary", "md", "w-full")}>
+      <LogOut aria-hidden className="size-4" />
+      Sign out
+    </button>
+  );
+
+  if (auth.profileStatus === "inactive") {
+    return (
+      <MessageCard title="Your account is turned off" actions={signOutButton}>
+        You're signed in as <span className="font-medium text-ink">{auth.session?.user.email}</span>, but this
+        account doesn't have access right now. Ask a manager or admin to turn it back on.
+      </MessageCard>
+    );
+  }
+
+  if (auth.profileStatus === "error") {
+    return (
+      <MessageCard
+        title="Couldn't load your account"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => auth.refreshProfile()}
+              className={buttonClasses("primary", "md", "w-full")}
+            >
+              <RefreshCw aria-hidden className="size-4" />
+              Try again
+            </button>
+            {signOutButton}
+          </>
+        }
+      >
+        {friendlyError(auth.profileError)}
+      </MessageCard>
+    );
+  }
+
+  return <>{children}</>;
+}
+
+/** Wraps pages only managers and admins should see. Staff get a polite explanation. */
+export function ManagersOnly({ children }: { children: ReactNode }) {
+  const { isManager } = useAuth();
+  if (isManager) return <>{children}</>;
+  return (
+    <div className="max-w-xl rounded-2xl border border-line bg-white p-6">
+      <h1 className="font-display text-2xl font-semibold text-ink">This area is for managers</h1>
+      <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+        You can still find items, see what's in each location, and record what you take or add.
+      </p>
+      <Link to="/" className={buttonClasses("primary", "md", "mt-5")}>
+        Back to search
+      </Link>
+    </div>
+  );
+}

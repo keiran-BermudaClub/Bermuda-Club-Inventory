@@ -67,6 +67,22 @@ export function Card(props: { className?: string; children: ReactNode }) {
   );
 }
 
+/* ---------- Avatar (initials in a blush circle) ---------- */
+
+export function Avatar({ initials, className }: { initials: string; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full bg-blush font-semibold text-pink-deep",
+        className ?? "size-9 text-xs",
+      )}
+    >
+      {initials}
+    </span>
+  );
+}
+
 /* ---------- Stock status badge (color + icon + word, never color alone) ---------- */
 
 const stockStatusConfig = {

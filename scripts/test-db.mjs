@@ -128,6 +128,10 @@ await as(STAFF, async () => {
   await db.query(`update public.profiles set full_name = 'Sam Staff' where id = $1`, [STAFF]);
   ok("staff can edit their own name");
 });
+await as(STAFF, () => db.query(`update public.profiles set full_name = 'Not Me' where id = $1`, [MANAGER]));
+check((await one(`select full_name from public.profiles where id = $1`, [MANAGER])).full_name !== "Not Me", "staff cannot rename someone else");
+await as(ADMIN, () => db.query(`update public.profiles set full_name = 'Morgan Manager' where id = $1`, [MANAGER]));
+check((await one(`select full_name from public.profiles where id = $1`, [MANAGER])).full_name === "Morgan Manager", "admins can rename anyone");
 await as(ADMIN, () =>
   expectError(() => db.query(`update public.profiles set role = 'staff' where id = $1`, [ADMIN]), "only admin", "the last admin cannot be removed"),
 );

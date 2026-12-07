@@ -1,15 +1,24 @@
 import { createBrowserRouter } from "react-router";
 import { AppShell } from "./components/AppShell";
+import { ManagersOnly, RequireAuth } from "./components/AuthGate";
 import { HomePage } from "./pages/HomePage";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { StyleGuidePage } from "./pages/StyleGuidePage";
 import { StatusPage } from "./pages/StatusPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { SignInPage } from "./pages/SignInPage";
+import { AccountPage } from "./pages/AccountPage";
 
 export const router = createBrowserRouter([
+  // The only page you can see without signing in.
+  { path: "/sign-in", element: <SignInPage /> },
   {
     path: "/",
-    element: <AppShell />,
+    element: (
+      <RequireAuth>
+        <AppShell />
+      </RequireAuth>
+    ),
     children: [
       { index: true, element: <HomePage /> },
       {
@@ -35,13 +44,16 @@ export const router = createBrowserRouter([
       {
         path: "manage",
         element: (
-          <ComingSoonPage
-            title="Management dashboard"
-            phase={1}
-            description="Totals by location and category, low-stock items, recent changes, and tools to add and edit items, locations, categories and vendors."
-          />
+          <ManagersOnly>
+            <ComingSoonPage
+              title="Management dashboard"
+              phase={1}
+              description="Totals by location and category, low-stock items, recent changes, and tools to add and edit items, locations, categories and vendors."
+            />
+          </ManagersOnly>
         ),
       },
+      { path: "account", element: <AccountPage /> },
       { path: "style", element: <StyleGuidePage /> },
       { path: "status", element: <StatusPage /> },
       { path: "*", element: <NotFoundPage /> },

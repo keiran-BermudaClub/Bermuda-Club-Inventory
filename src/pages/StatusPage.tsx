@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { buttonClasses, Card, PageHeader } from "../components/ui";
 import { appEnv, cn } from "../lib/cn";
 import { checkSupabaseHealth, isSupabaseConfigured, supabaseUrl } from "../lib/supabase";
+import { ROLE_LABELS, useAuth } from "../lib/auth";
 
 type Tone = "ok" | "error" | "neutral" | "pending";
 
@@ -31,6 +32,7 @@ function StatusRow(props: { label: string; tone: Tone; value: string; detail?: R
 }
 
 export function StatusPage() {
+  const auth = useAuth();
   const health = useQuery({
     queryKey: ["supabase-health"],
     queryFn: checkSupabaseHealth,
@@ -74,7 +76,18 @@ export function StatusPage() {
             detail={`Environment: ${appEnv} · Build: ${import.meta.env.MODE}`}
           />
           <StatusRow label="Database" tone={dbTone} value={dbValue} detail={dbDetail} />
-          <StatusRow label="Sign-in" tone="neutral" value="Arrives in Phase 1" />
+          <StatusRow
+            label="Sign-in"
+            tone={auth.status === "signed-in" ? "ok" : "neutral"}
+            value={auth.status === "signed-in" ? "Signed in" : "Signed out"}
+            detail={
+              auth.status === "signed-in"
+                ? `${auth.session?.user.email} · ${auth.role ? ROLE_LABELS[auth.role].label : ""} · ${
+                    auth.sites.length === 1 ? "1 club" : `${auth.sites.length} clubs`
+                  }`
+                : undefined
+            }
+          />
           <StatusRow label="Email alerts" tone="neutral" value="Arrives in Phase 3" />
         </dl>
         {isSupabaseConfigured && (

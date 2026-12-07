@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { PhaseTag } from "../components/ui";
 import { cn } from "../lib/cn";
+import { firstName, useAuth } from "../lib/auth";
 
 function greeting(now = new Date()): string {
   const h = now.getHours();
@@ -53,12 +54,17 @@ function QuickActionTile({ action }: { action: QuickAction }) {
 }
 
 export function HomePage() {
+  const { profile } = useAuth();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
+  const name = firstName(profile);
 
   return (
     <div>
-      <p className="eyebrow mb-3">{greeting()}</p>
+      <p className="eyebrow mb-3">
+        {greeting()}
+        {name && `, ${name}`}
+      </p>
       <h1 className="font-display text-4xl font-semibold leading-[1.1] text-ink sm:text-5xl">
         What are you looking for?
       </h1>
