@@ -16,6 +16,7 @@
 | Dec 7, 2026 | **Retail merchandise is tracked here; speakeasy bar stock is not.** | New item type **Retail** with retail price and barcode, plus a **Sold** stock change. Category *Retail Merchandise* replaces the suggested *Bar & Beverage*. |
 | Dec 7, 2026 | **Unit cost is kept out of staff view.** | Costs live in a separate table that only managers and admins can read. |
 | Dec 7, 2026 | **Accounts are created by an admin, not by public sign-up.** | Public sign-up is turned off in Supabase. The very first account becomes the admin automatically. |
+| Dec 7, 2026 | **Hosted as a Cloudflare Worker, not Pages.** | Cloudflare's current setup flow creates a Worker with static assets. Same cost ($0), same auto-deploy from GitHub. Staging link: https://bermuda-club-inventory.keiran-adc.workers.dev. Security headers are in `public/_headers`. |
 | Dec 7, 2026 | **Database changes deploy from GitHub.** | Supabase is connected to the GitHub repository, so a new file in `supabase/migrations` goes live on the database within about a minute of being pushed to `main`. Every change is tested locally first (`npm run test:db`). |
 
 ### Phase 1 build steps

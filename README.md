@@ -4,6 +4,14 @@ A web app for Bermuda Club staff and management to find, count, restock and reor
 
 - **Plan & architecture:** [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
 - **Account setup (GitHub, Supabase, Cloudflare):** [docs/SETUP_ACCOUNTS.md](docs/SETUP_ACCOUNTS.md)
+- **Live (staging) site:** https://bermuda-club-inventory.keiran-adc.workers.dev
+
+## How changes go live
+
+Pushing to the `main` branch on GitHub does two things automatically:
+
+1. **Cloudflare** rebuilds the app and publishes it to the live site (about 1–2 minutes).
+2. **Supabase** applies any new file in `supabase/migrations/` to the database (about 1 minute).
 
 ## Tech stack
 
@@ -13,7 +21,7 @@ A web app for Bermuda Club staff and management to find, count, restock and reor
 | Styling | Tailwind CSS v4 with Bermuda Club design tokens (`src/index.css`) |
 | Data fetching | TanStack Query |
 | Database, sign-in, photos | Supabase (PostgreSQL) |
-| Hosting | Cloudflare Pages |
+| Hosting | Cloudflare Workers (static assets); security headers in `public/_headers` |
 
 ## Run it on this computer
 
@@ -31,6 +39,9 @@ npm run dev                    # opens on http://localhost:5173
 | `npm run build` | Type-check and build the production files into `dist/` |
 | `npm run preview` | Serve the built `dist/` folder locally |
 | `npm run typecheck` | Check the code for type errors only |
+| `npm run test:db` | Run every database migration in a throwaway in-memory database and check the security rules |
+
+On this PC, PowerShell blocks `npm` and `npx` scripts, so type `npm.cmd` / `npx.cmd` instead.
 
 ## Project layout
 
@@ -39,11 +50,12 @@ docs/              plan, setup guides, brand assets
 public/            logo, icons, web-app manifest
 src/
   components/      app shell, brand mark, shared UI (buttons, badges, cards)
-  lib/             Supabase client, stock-status rules, helpers
+  lib/             Supabase client, sign-in (auth.tsx), database types, helpers
   pages/           one file per screen
   router.tsx       which URL shows which screen
   index.css        design tokens (colors, fonts) and base styles
-supabase/          database migrations (from Phase 1)
+supabase/          database migrations, applied in filename order
+scripts/test-db.mjs  database rule tests (npm run test:db)
 ```
 
 ## Environment variables

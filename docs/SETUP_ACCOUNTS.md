@@ -76,6 +76,8 @@ I'll upload the code to GitHub first, then walk you through this in Cloudflare:
 
 From then on, every code update deploys automatically.
 
+> **What actually happened (Dec 7, 2026):** Cloudflare now sets new sites up as a **Worker** rather than a Pages project. It works the same way and is still free. The live staging link is **https://bermuda-club-inventory.keiran-adc.workers.dev**. Its settings, including the three `VITE_` variables, are under **Workers & Pages → bermuda-club-inventory → Settings**.
+
 **Later (optional):** a friendly address like `inventory.<your club domain>` (needs access to the domain's DNS settings), and Cloudflare Access to restrict the site to club staff.
 
 ---
