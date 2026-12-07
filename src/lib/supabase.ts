@@ -14,11 +14,12 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl!, supabaseKey!)
   : null;
 
-/** Lightweight reachability check used by the System status page. */
-export async function checkSupabaseHealth(): Promise<void> {
+/** Lightweight reachability check used by the System status page. Resolves to true when healthy. */
+export async function checkSupabaseHealth(): Promise<true> {
   if (!supabaseUrl || !supabaseKey) throw new Error("Supabase is not configured yet.");
   const res = await fetch(`${supabaseUrl}/auth/v1/health`, {
     headers: { apikey: supabaseKey },
   });
   if (!res.ok) throw new Error(`Supabase responded with status ${res.status}.`);
+  return true;
 }
