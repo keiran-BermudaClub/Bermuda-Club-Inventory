@@ -36,6 +36,32 @@ const SUPABASE_STANDIN = `
     select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
   $$;
   grant execute on function auth.uid() to anon, authenticated;
+
+  create schema storage;
+  grant usage on schema storage to anon, authenticated;
+  create table storage.buckets (
+    id text primary key,
+    name text not null,
+    public boolean not null default false,
+    file_size_limit bigint,
+    allowed_mime_types text[]
+  );
+  create table storage.objects (
+    id uuid primary key default gen_random_uuid(),
+    bucket_id text references storage.buckets (id),
+    name text not null,
+    owner uuid default auth.uid()
+  );
+  alter table storage.objects enable row level security;
+  grant select, insert, update, delete on storage.objects to authenticated;
+  create function storage.foldername(name text) returns text[] language plpgsql as $$
+  declare _parts text[];
+  begin
+    select string_to_array(name, '/') into _parts;
+    return _parts[1:array_length(_parts, 1) - 1];
+  end
+  $$;
+  grant execute on function storage.foldername(text) to anon, authenticated;
 `;
 
 let passed = 0;
@@ -310,6 +336,78 @@ const firstCat = (await one(`select name from public.categories order by sort_or
 check(firstCat === cats[1].name, "reordering categories saves the new order", firstCat);
 await as(MANAGER, () =>
   expectError(() => db.query(`select public.reorder_categories($1)`, [[cats[0].id]]), "only an admin", "managers cannot reorder categories"),
+);
+
+// ---------------------------------------------------------------------
+console.log("\nItems and photos");
+const backShelf = await one(`select id from public.locations where full_path = 'Closet 1 › Back shelf'`);
+const shampoo = await as(MANAGER, () =>
+  one(
+    `select * from public.save_item(p_name => ' Shampoo ', p_site_id => $1, p_unit => 'bottle', p_aliases => array['hair wash'],
+       p_unit_cost => 4.5, p_par_level => 6, p_first_location_id => $2, p_first_quantity => 12)`,
+    [site.id, backShelf.id],
+  ),
+);
+check(shampoo?.name === "Shampoo", "managers add an item in one step (name is tidied)", JSON.stringify(shampoo?.name));
+const shampooStock = await one(`select quantity from public.stock where item_id = $1 and location_id = $2`, [shampoo.id, backShelf.id]);
+check(Number(shampooStock?.quantity) === 12, "the new item is placed with its starting count (12)");
+const shampooLedger = await one(`select change_type, quantity_after from public.inventory_transactions where item_id = $1`, [shampoo.id]);
+check(shampooLedger?.change_type === "initial" && Number(shampooLedger.quantity_after) === 12, "the starting count is written to the history");
+const shampooPar = await one(`select par_level from public.item_site_settings where item_id = $1 and site_id = $2`, [shampoo.id, site.id]);
+check(Number(shampooPar?.par_level) === 6, "the par level is saved for this club");
+const shampooCost = await one(`select unit_cost from public.item_costs where item_id = $1`, [shampoo.id]);
+check(Number(shampooCost?.unit_cost) === 4.5, "the unit cost is saved separately");
+
+await as(MANAGER, () =>
+  expectError(() => db.query(`select public.save_item(p_name => 'shampoo')`), "items_name_key", "two active items cannot share a name"),
+);
+await as(STAFF, () =>
+  expectError(() => db.query(`select public.save_item(p_name => 'Conditioner')`), "only managers", "staff cannot add items"),
+);
+await as(MANAGER, () =>
+  expectError(
+    () => db.query(`select public.save_item(p_name => 'Shampoo', p_id => $1, p_first_location_id => $2)`, [shampoo.id, backShelf.id]),
+    "place in a location",
+    "an existing item is placed with its own step, not the editor",
+  ),
+);
+await as(MANAGER, () =>
+  db.query(`select public.save_item(p_name => 'Shampoo', p_id => $1, p_site_id => $2, p_unit => 'bottle', p_description => '  ')`, [shampoo.id, site.id]),
+);
+const edited = await one(
+  `select i.description, i.aliases, c.unit_cost, s.par_level from public.items i
+   left join public.item_costs c on c.item_id = i.id
+   left join public.item_site_settings s on s.item_id = i.id
+   where i.id = $1`,
+  [shampoo.id],
+);
+check(
+  edited.description === null && edited.unit_cost === null && edited.par_level === null && edited.aliases.length === 0,
+  "editing saves every field, and blanks clear them",
+  JSON.stringify(edited),
+);
+
+await as(MANAGER, () =>
+  expectError(() => db.query(`update public.items set is_archived = true where id = $1`, [shampoo.id]), "still has stock", "an item with stock on hand cannot be archived"),
+);
+await as(MANAGER, () => one(`select * from public.record_stock_change($1, $2, 'count', 0)`, [shampoo.id, backShelf.id]));
+await as(MANAGER, () => db.query(`update public.items set is_archived = true where id = $1`, [shampoo.id]));
+check((await one(`select is_archived from public.items where id = $1`, [shampoo.id])).is_archived, "once counted to zero, the item can be archived");
+const again = await as(MANAGER, () => one(`select * from public.save_item(p_name => 'Shampoo')`));
+check(Boolean(again?.id), "an archived item's name can be reused");
+
+const bucket = await one(`select public, file_size_limit from storage.buckets where id = 'photos'`);
+check(bucket?.public === true && Number(bucket.file_size_limit) === 5242880, "a photos bucket exists (5 MB limit per photo)");
+await as(MANAGER, () => db.query(`insert into storage.objects (bucket_id, name) values ('photos', 'items/abc.webp')`));
+ok("managers can upload item photos");
+await as(STAFF, () =>
+  expectError(() => db.query(`insert into storage.objects (bucket_id, name) values ('photos', 'items/staff.webp')`), "row-level security", "staff cannot upload photos (yet)"),
+);
+await as(MANAGER, () =>
+  expectError(() => db.query(`insert into storage.objects (bucket_id, name) values ('photos', 'other/x.webp')`), "row-level security", "photos only go in the items or locations folders"),
+);
+await as(null, () =>
+  expectError(() => db.query(`insert into storage.objects (bucket_id, name) values ('photos', 'items/anon.webp')`), "permission denied", "anonymous visitors cannot upload"),
 );
 
 // ---------------------------------------------------------------------
