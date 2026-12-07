@@ -1,0 +1,277 @@
+// Database rule tests.
+// Runs every migration in supabase/migrations against an in-memory Postgres
+// (PGlite) with a small stand-in for Supabase's auth schema, then checks the
+// security rules, the stock ledger and the location tree.
+//
+// Usage: npm run test:db
+
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+
+const MIGRATIONS_DIR = join(import.meta.dirname, "..", "supabase", "migrations");
+
+const SUPABASE_STANDIN = `
+  create role anon nologin;
+  create role authenticated nologin;
+  create role service_role nologin bypassrls;
+  create role supabase_auth_admin nologin;
+  grant usage on schema public to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+  alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+
+  create schema extensions;
+  grant usage on schema extensions to anon, authenticated;
+
+  create schema auth;
+  grant usage on schema auth to anon, authenticated;
+  create table auth.users (
+    id uuid primary key,
+    email text,
+    raw_user_meta_data jsonb not null default '{}'::jsonb
+  );
+  create function auth.uid() returns uuid language sql stable as $$
+    select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+  $$;
+  grant execute on function auth.uid() to anon, authenticated;
+`;
+
+let passed = 0;
+let failed = 0;
+const ok = (label) => {
+  passed++;
+  console.log(`  ✓ ${label}`);
+};
+const bad = (label, detail) => {
+  failed++;
+  console.log(`  ✗ ${label}${detail ? `\n      ${detail}` : ""}`);
+};
+const check = (cond, label, detail) => (cond ? ok(label) : bad(label, detail));
+
+async function expectError(fn, pattern, label) {
+  try {
+    await fn();
+    bad(label, "expected an error but it succeeded");
+  } catch (e) {
+    const re = new RegExp(pattern, "i");
+    re.test(e.message) ? ok(label) : bad(label, `wrong error: ${e.message}`);
+  }
+}
+
+const db = await PGlite.create({ extensions: { pg_trgm } });
+const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+const all = async (sql, params) => (await db.query(sql, params)).rows;
+
+async function as(userId, fn) {
+  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [userId ?? ""]);
+  await db.exec(userId ? "set role authenticated" : "set role anon");
+  try {
+    return await fn();
+  } finally {
+    await db.exec("reset role");
+    await db.query(`select set_config('request.jwt.claim.sub', '', false)`);
+  }
+}
+
+// ---------------------------------------------------------------------
+console.log("\nApplying migrations");
+await db.exec(SUPABASE_STANDIN);
+const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql")).sort();
+for (const file of files) {
+  try {
+    await db.exec(await readFile(join(MIGRATIONS_DIR, file), "utf8"));
+    ok(file);
+  } catch (e) {
+    bad(file, e.message);
+    console.log(`\n${passed} passed, ${failed} failed`);
+    process.exit(1);
+  }
+}
+
+// ---------------------------------------------------------------------
+console.log("\nStarting data");
+const site = await one(`select id, name from public.sites`);
+check(site?.name === "Bermuda Club", "one club site named Bermuda Club");
+const locCount = Number((await one(`select count(*) from public.locations`)).count);
+check(locCount === 56, "56 locations loaded", `got ${locCount}`);
+const catCount = Number((await one(`select count(*) from public.categories`)).count);
+check(catCount === 21, "21 categories loaded", `got ${catCount}`);
+const topCab = await one(`select depth, full_path from public.locations where name = 'Top cabinet'`);
+check(
+  topCab?.depth === 3 && topCab?.full_path === "Front Area › Front desk › Top cabinet",
+  "full path and depth are computed",
+  JSON.stringify(topCab),
+);
+const sims = await all(`select full_path from public.locations where name = 'Ball storage' order by full_path`);
+check(sims.length === 5, "Ball storage exists in Speakeasy and all 4 sims", `got ${sims.length}`);
+
+// ---------------------------------------------------------------------
+console.log("\nPeople and roles");
+const ADMIN = "00000000-0000-0000-0000-00000000000a";
+const MANAGER = "00000000-0000-0000-0000-00000000000b";
+const STAFF = "00000000-0000-0000-0000-00000000000c";
+const OUTSIDER = "00000000-0000-0000-0000-00000000000d";
+await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'owner@example.com', '{"full_name":"Club Owner"}')`, [ADMIN]);
+await db.query(`insert into auth.users (id, email) values ($1, 'manager@example.com'), ($2, 'staff@example.com'), ($3, 'outsider@example.com')`, [MANAGER, STAFF, OUTSIDER]);
+const roles = Object.fromEntries((await all(`select id, role, full_name from public.profiles`)).map((r) => [r.id, r]));
+check(roles[ADMIN]?.role === "admin" && roles[ADMIN]?.full_name === "Club Owner", "first account becomes admin");
+check(roles[STAFF]?.role === "staff" && roles[STAFF]?.full_name === "staff", "later accounts start as staff");
+await db.query(`update public.profiles set role = 'manager' where id = $1`, [MANAGER]);
+await db.query(`insert into public.site_members (site_id, user_id) values ($1, $2), ($1, $3)`, [site.id, MANAGER, STAFF]);
+
+await as(STAFF, () =>
+  expectError(() => db.query(`update public.profiles set role = 'admin' where id = $1`, [STAFF]), "only an admin", "staff cannot promote themselves"),
+);
+await as(STAFF, async () => {
+  await db.query(`update public.profiles set full_name = 'Sam Staff' where id = $1`, [STAFF]);
+  ok("staff can edit their own name");
+});
+await as(ADMIN, () =>
+  expectError(() => db.query(`update public.profiles set role = 'staff' where id = $1`, [ADMIN]), "only admin", "the last admin cannot be removed"),
+);
+
+// ---------------------------------------------------------------------
+console.log("\nSite access");
+await as(OUTSIDER, async () => {
+  const n = (await all(`select id from public.locations`)).length;
+  check(n === 0, "someone with no site access sees no locations", `saw ${n}`);
+});
+await as(STAFF, async () => {
+  const n = (await all(`select id from public.locations`)).length;
+  check(n === 56, "staff see their club's locations", `saw ${n}`);
+});
+const site2 = await as(ADMIN, () => one(`insert into public.sites (name) values ('Second Club') returning id`));
+await as(ADMIN, () => db.query(`insert into public.locations (site_id, name) values ($1, 'Storage room')`, [site2.id]));
+await as(STAFF, async () => {
+  const n = (await all(`select id from public.locations where site_id = $1`, [site2.id])).length;
+  check(n === 0, "staff cannot see another club's locations", `saw ${n}`);
+});
+await as(ADMIN, async () => {
+  const n = (await all(`select id from public.locations`)).length;
+  check(n === 57, "admin sees every club", `saw ${n}`);
+});
+await as(null, () => expectError(() => db.query(`select * from public.items`), "permission denied", "anonymous visitors are refused"));
+
+// ---------------------------------------------------------------------
+console.log("\nCatalog permissions");
+await as(STAFF, () =>
+  expectError(() => db.query(`insert into public.categories (name) values ('Hack')`), "row-level security", "staff cannot add categories"),
+);
+await as(MANAGER, () =>
+  expectError(() => db.query(`insert into public.categories (name) values ('Nope')`), "row-level security", "managers cannot add categories (admin only)"),
+);
+const vendor = await as(MANAGER, () => one(`insert into public.vendors (name, account_number) values ('Supply Co', 'ACCT-123') returning id`));
+check(Boolean(vendor?.id), "managers can add vendors");
+const paper = await one(`select id from public.categories where name = 'Paper Products'`);
+const tp = await as(MANAGER, () =>
+  one(
+    `insert into public.items (name, category_id, unit, order_unit, units_per_order, vendor_id, aliases)
+     values ('Toilet paper', $1, 'roll', 'case', 48, $2, array['TP', ' loo roll ', '']) returning id, aliases, search_text`,
+    [paper.id, vendor.id],
+  ),
+);
+check(JSON.stringify(tp.aliases) === '["TP","loo roll"]', "aliases are trimmed and blanks dropped", JSON.stringify(tp.aliases));
+check(tp.search_text.includes("loo roll"), "search text includes aliases");
+await as(MANAGER, () => db.query(`insert into public.item_costs (item_id, unit_cost) values ($1, 0.85)`, [tp.id]));
+await as(STAFF, async () => {
+  check((await all(`select * from public.items`)).length === 1, "staff can read the item catalog");
+  check((await all(`select * from public.item_costs`)).length === 0, "staff cannot see unit costs");
+  check((await all(`select * from public.vendors`)).length === 0, "staff cannot see vendor accounts");
+  await expectError(() => db.query(`update public.items set name = 'x'`).then((r) => { if (r.affectedRows === 0) throw new Error("row-level security: no rows changed"); }), "row-level security", "staff cannot edit items");
+});
+
+// ---------------------------------------------------------------------
+console.log("\nStock and the history ledger");
+const closet2 = await one(`select id from public.locations where full_path = 'Closet 2'`);
+const bathrooms = await one(`select id from public.locations where full_path = 'Bathrooms'`);
+const change = (who, type, qty, loc = closet2.id, note = null) =>
+  as(who, () => one(`select * from public.record_stock_change($1, $2, $3, $4, $5)`, [tp.id, loc, type, qty, note]));
+
+let s = await change(MANAGER, "initial", 48);
+check(Number(s.quantity) === 48, "manager sets the first quantity (48)");
+s = await change(STAFF, "take", 6, closet2.id, "Restocked men's room");
+check(Number(s.quantity) === 42, "staff take 6 → 42 left");
+await expectError(() => change(STAFF, "take", 100), "only 42 roll on hand", "cannot take more than is there");
+await expectError(() => change(STAFF, "initial", 10), "only managers", "staff cannot overwrite quantities");
+s = await change(STAFF, "count", 40);
+check(Number(s.quantity) === 40 && s.last_counted_at, "a count sets the total and the count time");
+const countRow = await one(`select quantity_change from public.inventory_transactions where change_type = 'count'`);
+check(Number(countRow.quantity_change) === -2, "the count records the difference (−2)");
+await expectError(() => change(STAFF, "take", 1, bathrooms.id), "not stocked", "cannot take from a place it isn't stocked");
+
+await as(STAFF, () =>
+  expectError(() => db.query(`update public.stock set quantity = 999`), "permission denied", "staff cannot edit stock directly"),
+);
+await as(STAFF, () =>
+  expectError(() => db.query(`insert into public.inventory_transactions (site_id, item_id, location_id, change_type, quantity_change, quantity_before, quantity_after) values ($1, $2, $3, 'add', 1, 0, 1)`, [site.id, tp.id, closet2.id]), "permission denied", "staff cannot write history directly"),
+);
+await expectError(() => db.query(`update public.inventory_transactions set quantity_after = 0`), "cannot be changed", "history cannot be edited, even by the database owner");
+await expectError(() => db.query(`delete from public.inventory_transactions`), "cannot be changed", "history cannot be deleted");
+
+const moveId = await as(MANAGER, () => one(`select public.move_stock($1, $2, $3, 10, 'Bathroom top-up') as id`, [tp.id, closet2.id, bathrooms.id]));
+const moved = await all(`select l.full_path, s.quantity from public.stock s join public.locations l on l.id = s.location_id order by l.full_path`);
+check(
+  JSON.stringify(moved.map((r) => [r.full_path, Number(r.quantity)])) === '[["Bathrooms",10],["Closet 2",30]]',
+  "moving 10 leaves 30 in Closet 2 and 10 in Bathrooms",
+  JSON.stringify(moved),
+);
+const pair = await all(`select change_type from public.inventory_transactions where move_group_id = $1 order by change_type`, [moveId.id]);
+check(pair.length === 2, "a move writes a linked pair of history entries");
+
+await as(STAFF, async () => {
+  const n = (await all(`select id from public.inventory_transactions`)).length;
+  check(n === 2, "staff see only their own history entries", `saw ${n}`);
+});
+await as(MANAGER, async () => {
+  const n = (await all(`select id from public.inventory_transactions`)).length;
+  check(n === 5, "managers see all history at their club", `saw ${n}`);
+});
+await as(MANAGER, () =>
+  expectError(() => db.query(`select public.remove_item_from_location($1, $2)`, [tp.id, closet2.id]), "still 30", "cannot remove an item from a location that still has some"),
+);
+
+// ---------------------------------------------------------------------
+console.log("\nLocation tree rules");
+const closet1 = await one(`select id from public.locations where full_path = 'Closet 1'`);
+let parent = closet1.id;
+for (let level = 2; level <= 6; level++) {
+  parent = (await as(ADMIN, () => one(`insert into public.locations (site_id, parent_id, name) values ($1, $2, $3) returning id`, [site.id, parent, `Level ${level}`]))).id;
+}
+ok("locations can nest 6 levels deep");
+await as(ADMIN, () =>
+  expectError(() => db.query(`insert into public.locations (site_id, parent_id, name) values ($1, $2, 'Level 7')`, [site.id, parent]), "at most 6 levels", "a 7th level is refused"),
+);
+const gym = await one(`select id from public.locations where full_path = 'Gym'`);
+await as(ADMIN, () =>
+  expectError(() => db.query(`update public.locations set parent_id = $1 where id = $2`, [gym.id, closet1.id]), "more than 6 levels", "moving a deep branch too deep is refused"),
+);
+const frontArea = await one(`select id from public.locations where full_path = 'Front Area'`);
+const frontDesk = await one(`select id from public.locations where full_path = 'Front Area › Front desk'`);
+await as(ADMIN, () =>
+  expectError(() => db.query(`update public.locations set parent_id = $1 where id = $2`, [frontDesk.id, frontArea.id]), "own sub-locations", "a location cannot be moved inside itself"),
+);
+await as(ADMIN, () => db.query(`update public.locations set name = 'Reception' where id = $1`, [frontDesk.id]));
+const renamed = await one(`select full_path from public.locations where name = 'Top cabinet'`);
+check(renamed.full_path === "Front Area › Reception › Top cabinet", "renaming updates every path inside it", renamed.full_path);
+await as(ADMIN, () =>
+  expectError(() => db.query(`insert into public.locations (site_id, parent_id, name) values ($1, $2, ' back SHELF ')`, [site.id, closet1.id]), "duplicate key", "two sibling locations cannot share a name"),
+);
+await as(STAFF, () =>
+  expectError(() => db.query(`insert into public.locations (site_id, name) values ($1, 'Staff closet')`, [site.id]), "row-level security", "only admins change the location tree"),
+);
+await as(ADMIN, () =>
+  expectError(() => db.query(`update public.locations set is_archived = true where id = $1`, [closet2.id]), "still holds stock", "a location holding stock cannot be archived"),
+);
+const offices = await one(`select id from public.locations where full_path = 'Offices'`);
+await as(ADMIN, () => db.query(`update public.locations set is_archived = true where id = $1`, [offices.id]));
+const archivedKids = Number((await one(`select count(*) from public.locations where parent_id = $1 and is_archived`, [offices.id])).count);
+check(archivedKids === 2, "archiving a location archives everything inside it", `got ${archivedKids}`);
+const reusable = await as(ADMIN, () => one(`insert into public.locations (site_id, name) values ($1, 'Offices') returning id`, [site.id]));
+check(Boolean(reusable?.id), "an archived name can be reused");
+
+// ---------------------------------------------------------------------
+console.log(`\n${passed} passed, ${failed} failed\n`);
+await db.close();
+process.exit(failed ? 1 : 0);

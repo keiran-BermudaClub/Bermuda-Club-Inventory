@@ -2,8 +2,31 @@
 
 # Bermuda Club Inventory: Project Plan & Architecture
 
-**Status:** Draft for review · December 4, 2026
+**Status:** Phase 0 complete · Phase 1 in progress · updated December 7, 2026
 **Purpose:** The reference document for the build. Every phase is built against this plan. When a decision changes, update this file.
+
+---
+
+## Decisions log
+
+| Date | Decision | What it changes |
+|------|----------|-----------------|
+| Dec 7, 2026 | **Staff use their own phones.** | Each person signs in once on their phone and stays signed in. No shared-device "switch user" screen is needed (Phase 2). |
+| Dec 7, 2026 | **More club locations are coming.** | A **site** layer is built in from day one. Each club site has its own location tree and stock. The item catalog, categories and vendors are **shared across clubs**, so a product is defined once. Par levels are set **per site**. People are given access to specific sites; admins see all of them. |
+| Dec 7, 2026 | **Retail merchandise is tracked here; speakeasy bar stock is not.** | New item type **Retail** with retail price and barcode, plus a **Sold** stock change. Category *Retail Merchandise* replaces the suggested *Bar & Beverage*. |
+| Dec 7, 2026 | **Unit cost is kept out of staff view.** | Costs live in a separate table that only managers and admins can read. |
+| Dec 7, 2026 | **Accounts are created by an admin, not by public sign-up.** | Public sign-up is turned off in Supabase. The very first account becomes the admin automatically. |
+
+### Phase 1 build steps
+Each step ends with something you can use on the live site.
+
+| Step | What you get |
+|------|--------------|
+| **1A. Database & sign-in** | All Phase 1 tables, security rules and history ledger; your locations and categories pre-loaded; sign-in screen and your admin account |
+| **1B. Locations & categories** | Location tree manager (add, rename, move, reorder, duplicate, archive); categories and vendors |
+| **1C. Items & stock** | Item editor with photo; place items in locations; set quantities |
+| **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels |
+| **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export |
 
 ---
 
