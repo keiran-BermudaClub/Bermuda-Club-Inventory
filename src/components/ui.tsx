@@ -108,7 +108,7 @@ export function StockStatusBadge({ status }: { status: StockStatus }) {
 
 /* ---------- "Coming in Phase N" tag ---------- */
 
-export function PhaseTag({ phase, className }: { phase: number; className?: string }) {
+export function PhaseTag({ phase, className }: { phase: number | string; className?: string }) {
   return (
     <span
       className={cn(

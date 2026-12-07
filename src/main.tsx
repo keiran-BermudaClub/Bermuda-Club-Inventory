@@ -8,6 +8,7 @@ import "@fontsource/cormorant-garamond/600.css";
 import "./index.css";
 import { router } from "./router";
 import { AuthProvider } from "./lib/auth";
+import { ToastProvider } from "./components/Toast";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -19,7 +20,9 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <RouterProvider router={router} />
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
       </AuthProvider>
     </QueryClientProvider>
   </StrictMode>,

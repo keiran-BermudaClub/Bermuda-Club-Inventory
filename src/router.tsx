@@ -1,6 +1,10 @@
 import { createBrowserRouter } from "react-router";
 import { AppShell } from "./components/AppShell";
-import { ManagersOnly, RequireAuth } from "./components/AuthGate";
+import { AdminsOnly, ManagersOnly, RequireAuth } from "./components/AuthGate";
+import { ManageHomePage } from "./pages/manage/ManageHomePage";
+import { ManageLocationsPage } from "./pages/manage/ManageLocationsPage";
+import { ManageCategoriesPage } from "./pages/manage/ManageCategoriesPage";
+import { ManageVendorsPage } from "./pages/manage/ManageVendorsPage";
 import { HomePage } from "./pages/HomePage";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { StyleGuidePage } from "./pages/StyleGuidePage";
@@ -43,15 +47,12 @@ export const router = createBrowserRouter([
       },
       {
         path: "manage",
-        element: (
-          <ManagersOnly>
-            <ComingSoonPage
-              title="Management dashboard"
-              phase={1}
-              description="Totals by location and category, low-stock items, recent changes, and tools to add and edit items, locations, categories and vendors."
-            />
-          </ManagersOnly>
-        ),
+        children: [
+          { index: true, element: <ManagersOnly><ManageHomePage /></ManagersOnly> },
+          { path: "locations", element: <AdminsOnly><ManageLocationsPage /></AdminsOnly> },
+          { path: "categories", element: <AdminsOnly><ManageCategoriesPage /></AdminsOnly> },
+          { path: "vendors", element: <ManagersOnly><ManageVendorsPage /></ManagersOnly> },
+        ],
       },
       { path: "account", element: <AccountPage /> },
       { path: "style", element: <StyleGuidePage /> },

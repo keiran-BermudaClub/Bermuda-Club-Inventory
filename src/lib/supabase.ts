@@ -28,9 +28,31 @@ export async function checkSupabaseHealth(): Promise<true> {
   return true;
 }
 
+/** Throws the error from a Supabase response, so React Query / try-catch can handle it. */
+export function must<T>(result: { data: T | null; error: unknown }): T {
+  if (result.error) throw result.error;
+  return result.data as T;
+}
+
 /** Turns Supabase / network errors into plain-English messages for staff. */
 export function friendlyError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error ?? "");
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "object" && error && "message" in error
+        ? String((error as { message: unknown }).message)
+        : String(error ?? "");
+  if (/locations_sibling_name_key/.test(message)) {
+    return "There's already a location with that name in the same place. Choose a different name.";
+  }
+  if (/categories_name_key/.test(message)) return "A category with that name already exists.";
+  if (/vendors_name_key/.test(message)) return "A vendor with that name already exists.";
+  if (/row-level security|permission denied/i.test(message)) {
+    return "You don't have permission to do that. Ask an admin if you think you should.";
+  }
+  if (/inside an archived location/i.test(message)) {
+    return "The location it sits inside is archived. Restore that one first.";
+  }
   if (/invalid login credentials/i.test(message)) {
     return "That email and password don't match. Check for typos and try again.";
   }

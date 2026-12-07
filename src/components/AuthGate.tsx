@@ -122,19 +122,30 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function NoAccess({ title, back }: { title: string; back: { to: string; label: string } }) {
+  return (
+    <div className="max-w-xl rounded-2xl border border-line bg-white p-6">
+      <h1 className="font-display text-2xl font-semibold text-ink">{title}</h1>
+      <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+        You can still find items, see what's in each location, and record what you take or add.
+      </p>
+      <Link to={back.to} className={buttonClasses("primary", "md", "mt-5")}>
+        {back.label}
+      </Link>
+    </div>
+  );
+}
+
 /** Wraps pages only managers and admins should see. Staff get a polite explanation. */
 export function ManagersOnly({ children }: { children: ReactNode }) {
   const { isManager } = useAuth();
   if (isManager) return <>{children}</>;
-  return (
-    <div className="max-w-xl rounded-2xl border border-line bg-white p-6">
-      <h1 className="font-display text-2xl font-semibold text-ink">This area is for managers</h1>
-      <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-        You can still find items, see what's in each location, and record what you take or add.
-      </p>
-      <Link to="/" className={buttonClasses("primary", "md", "mt-5")}>
-        Back to search
-      </Link>
-    </div>
-  );
+  return <NoAccess title="This area is for managers" back={{ to: "/", label: "Back to search" }} />;
+}
+
+/** Wraps pages only admins should see (the location tree, categories, people). */
+export function AdminsOnly({ children }: { children: ReactNode }) {
+  const { isAdmin } = useAuth();
+  if (isAdmin) return <>{children}</>;
+  return <NoAccess title="This area is for admins" back={{ to: "/manage", label: "Back to Manage" }} />;
 }

@@ -612,6 +612,33 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      duplicate_location: {
+        Args: { p_location_id: string; p_new_name: string }
+        Returns: {
+          created_at: string
+          created_by: string | null
+          depth: number
+          description: string | null
+          full_path: string
+          id: string
+          is_archived: boolean
+          name: string
+          parent_id: string | null
+          path_names: string[]
+          photo_path: string | null
+          qr_code: string
+          site_id: string
+          sort_order: number
+          updated_at: string
+          updated_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "locations"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       move_stock: {
         Args: {
           p_from_location_id: string
@@ -652,6 +679,8 @@ export type Database = {
         Args: { p_item_id: string; p_location_id: string }
         Returns: undefined
       }
+      reorder_categories: { Args: { p_ids: string[] }; Returns: undefined }
+      reorder_locations: { Args: { p_ids: string[] }; Returns: undefined }
       set_location_par: {
         Args: { p_item_id: string; p_location_id: string; p_par: number }
         Returns: {
