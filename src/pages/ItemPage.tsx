@@ -9,7 +9,7 @@ import { useToast } from "../components/Toast";
 import { buttonClasses, Card, StockStatusBadge } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { cn } from "../lib/cn";
-import { CHANGE_VERBS, formatQty, ITEM_TYPE_LABELS, qtyWithUnit, timeAgo, unitLabel, type StockChangeType } from "../lib/items";
+import { describeChange, formatQty, ITEM_TYPE_LABELS, qtyWithUnit, timeAgo, unitLabel } from "../lib/items";
 import { useSiteLocations } from "../lib/queries";
 import { getStockStatus } from "../lib/stock";
 import { friendlyError, must, supabase } from "../lib/supabase";
@@ -365,23 +365,4 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
       <dd className="min-w-0 truncate text-right text-ink">{children ?? <span className="text-ink-muted">—</span>}</dd>
     </div>
   );
-}
-
-/** "counted 14 rolls (was 12)", "took 2 rolls", "moved 4 rolls here" */
-function describeChange(type: StockChangeType, change: number, before: number, after: number, unit: string): string {
-  const amount = qtyWithUnit(Math.abs(change), unit);
-  switch (type) {
-    case "initial":
-      return `placed ${qtyWithUnit(after, unit)} here`;
-    case "count":
-      return change === 0 ? `counted ${qtyWithUnit(after, unit)} (no change)` : `counted ${qtyWithUnit(after, unit)} (was ${formatQty(before)})`;
-    case "correction":
-      return `corrected the total to ${qtyWithUnit(after, unit)} (was ${formatQty(before)})`;
-    case "move_out":
-      return `moved ${amount} away`;
-    case "move_in":
-      return `moved ${amount} here`;
-    default:
-      return `${CHANGE_VERBS[type]} ${amount}`;
-  }
 }

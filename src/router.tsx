@@ -7,6 +7,7 @@ import { ManageCategoriesPage } from "./pages/manage/ManageCategoriesPage";
 import { ManageVendorsPage } from "./pages/manage/ManageVendorsPage";
 import { ManageItemsPage } from "./pages/manage/ManageItemsPage";
 import { ItemEditorPage } from "./pages/manage/ItemEditorPage";
+import { SpreadsheetsPage } from "./pages/manage/SpreadsheetsPage";
 import { ItemPage } from "./pages/ItemPage";
 import { LabelLinkPage } from "./pages/LabelLinkPage";
 import { LocationPage } from "./pages/LocationPage";
@@ -55,6 +56,7 @@ export const router = createBrowserRouter([
           { path: "items", element: <ManagersOnly><ManageItemsPage /></ManagersOnly> },
           { path: "items/new", element: <ManagersOnly><ItemEditorPage /></ManagersOnly> },
           { path: "items/:id/edit", element: <ManagersOnly><ItemEditorPage /></ManagersOnly> },
+          { path: "spreadsheets", element: <ManagersOnly><SpreadsheetsPage /></ManagersOnly> },
         ],
       },
       // Everyone signed in can see an item and update its quantities.

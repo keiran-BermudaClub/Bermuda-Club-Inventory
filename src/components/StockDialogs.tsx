@@ -24,6 +24,7 @@ function useRefreshStock() {
       queryClient.invalidateQueries({ queryKey: ["item-stock", itemId] }),
       queryClient.invalidateQueries({ queryKey: ["item-history", itemId] }),
       queryClient.invalidateQueries({ queryKey: ["items"] }),
+      queryClient.invalidateQueries({ queryKey: ["site-history"] }),
     ]);
 }
 

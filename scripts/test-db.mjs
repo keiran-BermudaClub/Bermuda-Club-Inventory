@@ -411,6 +411,143 @@ await as(null, () =>
 );
 
 // ---------------------------------------------------------------------
+console.log("\nSpreadsheet import");
+// Two more of this club's locations (earlier sections rename and move some, so pick any active ones).
+const [topCabinet, sim2Balls] = await all(
+  `select id from public.locations where site_id = $1 and not is_archived and id <> $2 order by full_path limit 2`,
+  [site.id, backShelf.id],
+);
+const otherClubLoc = await one(`select id from public.locations where site_id = $1`, [site2.id]);
+const someCategory = await one(`select id from public.categories order by sort_order limit 1`);
+const existingShampoo = await one(`select id, unit from public.items where name = 'Shampoo' and not is_archived`);
+const importAs = async (user, siteId, entries) => {
+  const row = await as(user, () => one(`select public.import_items($1, $2::jsonb) as r`, [siteId, JSON.stringify(entries)]));
+  return typeof row.r === "string" ? JSON.parse(row.r) : row.r;
+};
+const newEntry = (name, extra = {}) => ({
+  existing_item_id: null,
+  name,
+  category_id: null,
+  item_type: "consumable",
+  unit: "each",
+  aliases: [],
+  description: null,
+  order_unit: null,
+  units_per_order: null,
+  vendor_name: null,
+  vendor_sku: null,
+  purchase_url: null,
+  retail_price: null,
+  barcode: null,
+  notes: null,
+  unit_cost: null,
+  par_level: null,
+  places: [],
+  ...extra,
+});
+const firstImport = [
+  newEntry("Beach towel", {
+    category_id: someCategory.id,
+    unit: "towel",
+    aliases: ["pool towel", "big towel"],
+    vendor_name: "Island Supply Co",
+    unit_cost: 0.85,
+    par_level: 24,
+    barcode: "0123456789012",
+    places: [
+      { location_id: backShelf.id, quantity: 48 },
+      { location_id: topCabinet.id, quantity: 6 },
+    ],
+  }),
+  newEntry("Golf balls", { item_type: "retail", unit: "sleeve", units_per_order: 12, places: [{ location_id: sim2Balls.id, quantity: 30 }] }),
+  // Already in the app: only the new place is added; the unit here is ignored.
+  { ...newEntry("Shampoo", { unit: "litre" }), existing_item_id: existingShampoo.id, places: [{ location_id: backShelf.id, quantity: 10 }] },
+];
+const ledgerBefore = Number((await one(`select count(*) from public.inventory_transactions`)).count);
+const firstResult = await importAs(MANAGER, site.id, firstImport);
+check(
+  firstResult.items === 2 && firstResult.places === 4 && firstResult.vendors === 1,
+  "managers import new items, their places and a new vendor in one step",
+  JSON.stringify(firstResult),
+);
+const tpRow = await one(
+  `select i.id, i.unit, i.aliases, i.barcode, i.category_id, v.name as vendor, c.unit_cost, s.par_level
+   from public.items i left join public.vendors v on v.id = i.vendor_id
+   left join public.item_costs c on c.item_id = i.id
+   left join public.item_site_settings s on s.item_id = i.id and s.site_id = $1
+   where i.name = 'Beach towel'`,
+  [site.id],
+);
+check(
+  tpRow?.unit === "towel" && tpRow.aliases.join() === "pool towel,big towel" && tpRow.vendor === "Island Supply Co" && Number(tpRow.unit_cost) === 0.85 &&
+    Number(tpRow.par_level) === 24 && tpRow.category_id === someCategory.id && tpRow.barcode === "0123456789012",
+  "every detail of an imported item is saved",
+  JSON.stringify(tpRow),
+);
+const tpStock = await all(`select location_id, quantity from public.stock where item_id = $1 order by quantity`, [tpRow.id]);
+check(tpStock.length === 2 && Number(tpStock[0].quantity) === 6 && Number(tpStock[1].quantity) === 48, "it's placed in both locations with its counts");
+const importLedger = await all(`select change_type, note from public.inventory_transactions order by created_at desc, id desc limit 4`);
+check(
+  importLedger.every((r) => r.change_type === "initial" && r.note === "Imported from a spreadsheet") &&
+    Number((await one(`select count(*) from public.inventory_transactions`)).count) === ledgerBefore + 4,
+  "each starting count is in the history, marked as imported",
+);
+const shampooAfter = await one(`select unit from public.items where id = $1`, [existingShampoo.id]);
+const shampooPlaced = await one(`select quantity from public.stock where item_id = $1 and location_id = $2`, [existingShampoo.id, backShelf.id]);
+check(shampooAfter.unit === existingShampoo.unit && Number(shampooPlaced?.quantity) === 10, "an item already in the app keeps its details and just gets the new place");
+
+// Importing the same file again: the screen now sees all three as existing items.
+const tpId = tpRow.id;
+const golfId = (await one(`select id from public.items where name = 'Golf balls'`)).id;
+const secondImport = firstImport.map((e) => ({
+  ...e,
+  existing_item_id: e.existing_item_id ?? (e.name === "Beach towel" ? tpId : golfId),
+}));
+await as(MANAGER, () => one(`select * from public.record_stock_change($1, $2, 'count', 40)`, [tpId, backShelf.id]));
+const ledgerMid = Number((await one(`select count(*) from public.inventory_transactions`)).count);
+const secondResult = await importAs(MANAGER, site.id, secondImport);
+const tpBackShelf = await one(`select quantity from public.stock where item_id = $1 and location_id = $2`, [tpId, backShelf.id]);
+check(
+  secondResult.items === 0 && secondResult.places === 0 && secondResult.vendors === 0 &&
+    Number((await one(`select count(*) from public.inventory_transactions`)).count) === ledgerMid,
+  "importing the same file twice adds nothing the second time",
+  JSON.stringify(secondResult),
+);
+check(Number(tpBackShelf.quantity) === 40, "and never overwrites a count made since (still 40, not 48)");
+
+const itemsBefore = Number((await one(`select count(*) from public.items`)).count);
+await expectError(
+  () => importAs(MANAGER, site.id, [newEntry("Conditioner"), newEntry("beach TOWEL ")]),
+  "already an item called “beach TOWEL”",
+  "a new item whose name is taken is refused, naming the item",
+);
+await expectError(
+  () => importAs(MANAGER, site.id, [newEntry("Conditioner"), newEntry("Hand soap", { places: [{ location_id: otherClubLoc.id, quantity: 3 }] })]),
+  "Hand soap.*not at this club",
+  "a location from another club is refused",
+);
+check(
+  Number((await one(`select count(*) from public.items`)).count) === itemsBefore,
+  "a step that fails saves nothing at all (Conditioner was not added)",
+);
+const vendorCount = Number((await one(`select count(*) from public.vendors`)).count);
+const vendorResult = await importAs(MANAGER, site.id, [newEntry("Paper towels", { vendor_name: "  island supply co " })]);
+const ptVendor = await one(`select v.name from public.items i join public.vendors v on v.id = i.vendor_id where i.name = 'Paper towels'`);
+check(
+  vendorResult.vendors === 0 && Number((await one(`select count(*) from public.vendors`)).count) === vendorCount && ptVendor?.name === "Island Supply Co",
+  "vendors are matched by name, ignoring capitals and spaces",
+);
+
+await expectError(() => importAs(STAFF, site.id, [newEntry("Staff item")]), "only managers", "staff cannot import");
+await expectError(() => importAs(MANAGER, site2.id, [newEntry("Elsewhere")]), "do not manage", "managers cannot import into a club they don't manage");
+await expectError(
+  () => importAs(MANAGER, site.id, Array.from({ length: 501 }, (_, i) => newEntry(`Bulk ${i}`))),
+  "at most 500",
+  "one step holds at most 500 items",
+);
+await expectError(() => importAs(null, site.id, [newEntry("Anon item")]), "permission denied", "anonymous visitors cannot import");
+
+// ---------------------------------------------------------------------
 console.log(`\n${passed} passed, ${failed} failed\n`);
 await db.close();
 process.exit(failed ? 1 : 0);

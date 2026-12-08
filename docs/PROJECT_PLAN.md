@@ -2,7 +2,7 @@
 
 # Bermuda Club Inventory: Project Plan & Architecture
 
-**Status:** Phase 0 complete · Phase 1 in progress · updated December 7, 2026
+**Status:** Phase 0 and Phase 1 complete · Phase 2 next · updated December 8, 2026
 **Purpose:** The reference document for the build. Every phase is built against this plan. When a decision changes, update this file.
 
 ---
@@ -22,6 +22,10 @@
 | Dec 7, 2026 | **No two active items share a name; items with stock on hand can't be archived.** | Avoids "which Shampoo?" confusion in search. Archived names can be reused. Same "count it out first" rule as locations. |
 | Dec 7, 2026 | **Search runs on the phone, not in the database.** | The app already loads the club's item list, so searching it on the device gives results instantly as you type and keeps working on patchy Wi-Fi. It forgives typos, plurals and nicknames, and understands places ("balls sim 2"). Comfortable up to a few thousand items; past that, it moves into the database (the indexes for that already exist). Tested with `npm run test:search`. |
 | Dec 7, 2026 | **QR labels point to a short code (`/l/VXH6T6`), not the location's name.** | Short codes make simpler QR patterns that scan from further away, and a label keeps working if the location is renamed or moved. Every location already has its code; printing labels comes in Phase 4. |
+| Dec 8, 2026 | **Spreadsheets are real Excel files (.xlsx), read and written by the app itself.** | No outside spreadsheet library: the well-known free one is outdated with unfixed security issues, and adding packages is a supply-chain risk. An .xlsx is a zip of small text files, which browsers can unzip and zip. CSV is accepted too. Tested with `npm run test:spreadsheets`. |
+| Dec 8, 2026 | **Imports never change items already in the app.** | An import only adds new items and places existing items in new locations. Places an item is already in are skipped, so a later count is never overwritten and importing the same file twice adds nothing. Imports never create locations or categories (admins add those first); unknown names are matched to the closest one for the person to confirm. |
+| Dec 8, 2026 | **Imports are saved inside the database, 100 items at a time.** | Each batch is saved completely or not at all (`import_items`), so a dropped connection can't leave half an item behind. Every starting count is written to the history as "Imported from a spreadsheet". |
+| Dec 8, 2026 | **The Manage tab opens on a dashboard.** | Headline numbers (items, running low, out of stock, stock value for managers), what needs attention, recent changes, and items by area and category. Each number links to the matching filtered list. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -32,7 +36,9 @@ Each step ends with something you can use on the live site.
 | **1B. Locations & categories** | Location tree manager (add, rename, move, reorder, duplicate, archive); categories and vendors | Done (Dec 7) |
 | **1C. Items & stock** | Item editor with photo; place items in locations; set quantities | Done (Dec 7) |
 | **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels | Done (Dec 7) |
-| **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export | Next |
+| **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export | Done (Dec 8) |
+
+**Phase 1 is complete.** Next: Phase 2 (employee workflows & history).
 
 ---
 

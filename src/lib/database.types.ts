@@ -639,6 +639,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      import_items: {
+        Args: { p_items: Json; p_site_id: string }
+        Returns: Json
+      }
       move_stock: {
         Args: {
           p_from_location_id: string

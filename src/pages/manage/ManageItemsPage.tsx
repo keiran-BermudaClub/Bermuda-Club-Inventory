@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArchiveRestore, ChevronRight, Package, Plus, Search } from "lucide-react";
 import { BackLink } from "./ManageHomePage";
@@ -22,7 +22,21 @@ export function ManageItemsPage() {
   const items = useItemList();
   const categories = useCategories();
   const [filter, setFilter] = useState("");
-  const [categoryId, setCategoryId] = useState("");
+  // Category and status live in the address (?status=low&category=…) so the dashboard can link straight to a list.
+  const [params, setParams] = useSearchParams();
+  const statusParam = params.get("status");
+  const status = STATUS_FILTERS.some((s) => s.value === statusParam) ? (statusParam as StatusFilter) : "";
+  const categoryId = params.get("category") ?? "";
+  const setParam = (key: string, value: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
 
   const categoryById = useMemo(() => new Map((categories.data ?? []).map((c) => [c.id, c])), [categories.data]);
 
@@ -42,6 +56,7 @@ export function ManageItemsPage() {
   const found = useMemo(() => (q ? new Set(search(q, 100_000).map((m) => m.item.id)) : null), [search, q]);
   const matches = (item: ItemListRow) => {
     if (categoryId === "none" ? item.categoryId !== null : categoryId && item.categoryId !== categoryId) return false;
+    if (status && !matchesStatus(item, status)) return false;
     return !found || found.has(item.id);
   };
   const all = items.data ?? [];
@@ -98,7 +113,7 @@ export function ManageItemsPage() {
           <select
             id="item-category"
             value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
+            onChange={(e) => setParam("category", e.target.value)}
             className={cn(inputClasses, "sm:w-60")}
           >
             <option value="">All categories</option>
@@ -110,6 +125,22 @@ export function ManageItemsPage() {
                 </option>
               ))}
             <option value="none">No category</option>
+          </select>
+          <label htmlFor="item-status" className="sr-only">
+            Status
+          </label>
+          <select
+            id="item-status"
+            value={status}
+            onChange={(e) => setParam("status", e.target.value)}
+            className={cn(inputClasses, "sm:w-48")}
+          >
+            <option value="">Any status</option>
+            {STATUS_FILTERS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
           </select>
         </div>
       )}
@@ -138,7 +169,11 @@ export function ManageItemsPage() {
             {shown.length === active.length ? `${active.length} items` : `${shown.length} of ${active.length} items`}
           </p>
           {shown.length === 0 ? (
-            <p className="text-sm text-ink-muted">No items match. Try a different word or category.</p>
+            <p className="text-sm text-ink-muted">
+              {status && !filter.trim() && !categoryId
+                ? `No items are ${STATUS_FILTERS.find((s) => s.value === status)?.label.toLowerCase()} right now.`
+                : "No items match. Try a different word, category or status."}
+            </p>
           ) : (
             <Card className="p-0 sm:p-0">
               <ul className="divide-y divide-line">
@@ -180,6 +215,21 @@ export function ManageItemsPage() {
       )}
     </div>
   );
+}
+
+const STATUS_FILTERS = [
+  { value: "attention", label: "Low or out" },
+  { value: "low", label: "Low" },
+  { value: "out", label: "Out of stock" },
+  { value: "unplaced", label: "Not placed yet" },
+] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number]["value"];
+
+function matchesStatus(item: ItemListRow, status: StatusFilter): boolean {
+  if (status === "unplaced") return item.places.length === 0;
+  if (item.places.length === 0) return false;
+  const s = getStockStatus(item.total, item.par);
+  return status === "attention" ? s !== "ok" : s === status;
 }
 
 function ItemRow({ item, icon, categoryName }: { item: ItemListRow; icon?: string | null; categoryName?: string }) {

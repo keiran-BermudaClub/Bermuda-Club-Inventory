@@ -124,8 +124,12 @@ export function AppShell() {
             <Outlet />
           </div>
         </main>
-        {/* New pages open at the top; Back returns to where you were. */}
-        <ScrollRestoration />
+        {/*
+          New pages open at the top; Back returns to where you were.
+          The first page opened in a tab is remembered by its address, so typing
+          a different address doesn't open it scrolled to where the last one was.
+        */}
+        <ScrollRestoration getKey={(l) => (l.key === "default" ? `${l.pathname}${l.search}` : l.key)} />
       </div>
 
       {/* Phone / tablet bottom tab bar */}

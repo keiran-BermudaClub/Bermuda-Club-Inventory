@@ -35,6 +35,27 @@ export const CHANGE_VERBS: Record<StockChangeType, string> = {
   correction: "corrected to",
 };
 
+/** "counted 14 rolls (was 12)", "took 2 rolls", "moved 4 rolls here" */
+export function describeChange(type: StockChangeType, change: number, before: number, after: number, unit: string): string {
+  const amount = qtyWithUnit(Math.abs(change), unit);
+  switch (type) {
+    case "initial":
+      return `placed ${qtyWithUnit(after, unit)} here`;
+    case "count":
+      return change === 0
+        ? `counted ${qtyWithUnit(after, unit)} (no change)`
+        : `counted ${qtyWithUnit(after, unit)} (was ${formatQty(before)})`;
+    case "correction":
+      return `corrected the total to ${qtyWithUnit(after, unit)} (was ${formatQty(before)})`;
+    case "move_out":
+      return `moved ${amount} away`;
+    case "move_in":
+      return `moved ${amount} here`;
+    default:
+      return `${CHANGE_VERBS[type]} ${amount}`;
+  }
+}
+
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 /** 14 → "14", 2.5 → "2.5", 1200 → "1,200" */

@@ -38,6 +38,24 @@ export function must<R extends { data: unknown; error: unknown }>(result: R): Mu
   return result.data as MustData<R>;
 }
 
+/**
+ * Every row of a list, fetched 1,000 at a time. The database hands back at
+ * most 1,000 rows per request, so longer lists would otherwise be cut short.
+ * The query must have a stable order (e.g. by name, then id).
+ */
+export async function selectAll<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<T[]> {
+  const size = 1000;
+  const rows: T[] = [];
+  for (let from = 0; ; from += size) {
+    const { data, error } = await page(from, from + size - 1);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < size) return rows;
+  }
+}
+
 /** Turns Supabase / network errors into plain-English messages for staff. */
 export function friendlyError(error: unknown): string {
   const message =
@@ -72,6 +90,9 @@ export function friendlyError(error: unknown): string {
   }
   if (/email not confirmed/i.test(message)) {
     return "This account hasn't been confirmed yet. Ask an admin to confirm it.";
+  }
+  if (/could not find the function|schema cache/i.test(message)) {
+    return "The app was just updated. Reload the page and try again.";
   }
   if (/failed to fetch|network|load failed/i.test(message)) {
     return "Can't reach the server. Check your internet connection and try again.";

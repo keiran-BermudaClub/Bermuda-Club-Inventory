@@ -224,6 +224,9 @@ function ItemForm(props: {
         queryClient.invalidateQueries({ queryKey: ["item", saved.id] }),
         queryClient.invalidateQueries({ queryKey: ["item-stock", saved.id] }),
         queryClient.invalidateQueries({ queryKey: ["item-history", saved.id] }),
+        queryClient.invalidateQueries({ queryKey: ["item-costs"] }),
+        queryClient.invalidateQueries({ queryKey: ["site-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["vendors"] }),
       ]);
       if (mode === "another") {
         toast(`${saved.name} added. Ready for the next one.`);

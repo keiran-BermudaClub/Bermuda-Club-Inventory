@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "./auth";
 import { buildTree, flatten, LOCATION_COLUMNS, withoutArchived, type LocationNode } from "./locations";
 import { itemSearcher, locationSearcher } from "./search";
-import { must, supabase } from "./supabase";
+import { must, selectAll, supabase } from "./supabase";
 
 /*
  * Shared data loaders. Screens that need the same data use the same key, so
@@ -53,15 +53,17 @@ export function useItemList() {
     queryKey: ["items", siteId],
     enabled: Boolean(siteId),
     queryFn: async () => {
-      const rows = must(
-        await supabase!
+      const rows = await selectAll((from, to) =>
+        supabase!
           .from("items")
           .select(
             "id, name, unit, item_type, photo_path, is_archived, aliases, category_id, barcode, vendor_sku, stock(quantity, location_id, location_par, last_counted_at, site_id, location:locations(is_archived)), item_site_settings(par_level, site_id)",
           )
           .eq("stock.site_id", siteId!)
           .eq("item_site_settings.site_id", siteId!)
-          .order("name"),
+          .order("name")
+          .order("id")
+          .range(from, to),
       );
       return rows.map((row) => {
         const places = row.stock
@@ -93,6 +95,42 @@ export function useItemList() {
 }
 
 export type ItemListRow = NonNullable<ReturnType<typeof useItemList>["data"]>[number];
+
+/** Item id → cost per unit. Managers and admins only (staff never receive costs). */
+export function useItemCosts(enabled = true) {
+  return useQuery({
+    queryKey: ["item-costs"],
+    enabled,
+    queryFn: async () => {
+      const rows = await selectAll((from, to) =>
+        supabase!.from("item_costs").select("item_id, unit_cost").order("item_id").range(from, to),
+      );
+      return new Map(rows.filter((r) => r.unit_cost !== null).map((r) => [r.item_id, Number(r.unit_cost)]));
+    },
+  });
+}
+
+/** The latest stock changes at the current club, newest first. Managers see everyone's. */
+export function useSiteHistory(limit = 10) {
+  const { currentSite } = useAuth();
+  const siteId = currentSite?.id;
+  return useQuery({
+    queryKey: ["site-history", siteId, limit],
+    enabled: Boolean(siteId),
+    queryFn: async () =>
+      must(
+        await supabase!
+          .from("inventory_transactions")
+          .select(
+            "id, change_type, quantity_change, quantity_before, quantity_after, note, created_at, item:items(id, name, unit), location:locations(full_path), person:profiles(full_name)",
+          )
+          .eq("site_id", siteId!)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(limit),
+      ),
+  });
+}
 
 /**
  * Everything the "Where is it?" screens need, joined up: active items,

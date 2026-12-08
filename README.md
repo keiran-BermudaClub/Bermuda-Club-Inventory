@@ -41,6 +41,7 @@ npm run dev                    # opens on http://localhost:5173
 | `npm run typecheck` | Check the code for type errors only |
 | `npm run test:db` | Run every database migration in a throwaway in-memory database and check the security rules |
 | `npm run test:search` | Check the "Where is it?" search against realistic searches (typos, nicknames, places) |
+| `npm run test:spreadsheets` | Check reading and writing Excel/CSV files, column matching and import planning |
 
 On this PC, PowerShell blocks `npm` and `npx` scripts, so type `npm.cmd` / `npx.cmd` instead.
 
@@ -58,6 +59,7 @@ src/
 supabase/          database migrations, applied in filename order
 scripts/test-db.mjs  database rule tests (npm run test:db)
 scripts/test-search.mjs  search tests (npm run test:search)
+scripts/test-spreadsheets.mjs  spreadsheet and import tests (npm run test:spreadsheets)
 ```
 
 ## Environment variables
