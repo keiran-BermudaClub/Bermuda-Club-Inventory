@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { Link, Navigate, useLocation } from "react-router";
 import { LogOut, RefreshCw } from "lucide-react";
-import { useAuth } from "../lib/auth";
+import { firstName, useAuth } from "../lib/auth";
 import { friendlyError, isSupabaseConfigured } from "../lib/supabase";
+import { NewPasswordForm } from "./NewPasswordForm";
 import { buttonClasses } from "./ui";
 
 /** Full-screen centred layout used by the sign-in page and the "can't continue" screens. */
@@ -89,9 +90,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   if (auth.profileStatus === "inactive") {
     return (
-      <MessageCard title="Your account is turned off" actions={signOutButton}>
+      <MessageCard title="Your account is switched off" actions={signOutButton}>
         You're signed in as <span className="font-medium text-ink">{auth.session?.user.email}</span>, but this
-        account doesn't have access right now. Ask a manager or admin to turn it back on.
+        account doesn't have access right now. Ask an admin to switch it back on.
       </MessageCard>
     );
   }
@@ -119,7 +120,45 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     );
   }
 
+  if (auth.profile?.must_change_password) return <ChoosePasswordScreen />;
+
   return <>{children}</>;
+}
+
+/**
+ * First sign-in with a temporary password from an admin: the person chooses
+ * their own before going any further. Saving it clears the step in the
+ * database, so this screen then gives way to the app.
+ */
+function ChoosePasswordScreen() {
+  const auth = useAuth();
+  const name = firstName(auth.profile);
+  return (
+    <BrandedScreen>
+      <div className="rounded-2xl border border-line bg-white p-6 shadow-[0_1px_2px_rgba(31,42,48,0.04)]">
+        <h1 className="font-display text-2xl font-semibold text-ink">Choose your password</h1>
+        <p className="mt-1 text-sm leading-relaxed text-ink-muted">
+          {name ? `Welcome, ${name}. ` : "Welcome. "}
+          You signed in with a temporary password. Choose your own to keep using the app. Only you will know it.
+        </p>
+        <div className="mt-6">
+          <NewPasswordForm
+            email={auth.session?.user.email}
+            submitLabel="Save and continue"
+            size="lg"
+            autoFocus
+            onDone={() => auth.refreshProfile()}
+          />
+        </div>
+      </div>
+      <p className="mt-6 text-center text-sm text-ink-muted">
+        Not you?{" "}
+        <button type="button" onClick={() => auth.signOut()} className="font-medium text-lagoon hover:underline">
+          Sign out
+        </button>
+      </p>
+    </BrandedScreen>
+  );
 }
 
 function NoAccess({ title, back }: { title: string; back: { to: string; label: string } }) {

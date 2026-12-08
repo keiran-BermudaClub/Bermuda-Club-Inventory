@@ -30,6 +30,8 @@ const SUPABASE_STANDIN = `
   create table auth.users (
     id uuid primary key,
     email text,
+    encrypted_password text,
+    last_sign_in_at timestamptz,
     raw_user_meta_data jsonb not null default '{}'::jsonb
   );
   create function auth.uid() returns uuid language sql stable as $$
@@ -546,6 +548,100 @@ await expectError(
   "one step holds at most 500 items",
 );
 await expectError(() => importAs(null, site.id, [newEntry("Anon item")]), "permission denied", "anonymous visitors cannot import");
+
+// ---------------------------------------------------------------------
+console.log("\nPeople and temporary passwords");
+// Statements run outside as() play the part of the people Edge Function
+// (server key, no signed-in user) or Supabase's own sign-in service.
+const NEWBIE = "00000000-0000-0000-0000-0000000000e1";
+const ADMIN2 = "00000000-0000-0000-0000-0000000000e2";
+const flagOf = async (id) => (await one(`select must_change_password from public.profiles where id = $1`, [id])).must_change_password;
+
+await db.query(
+  `insert into auth.users (id, email, encrypted_password, raw_user_meta_data) values ($1, 'newbie@example.com', 'temporary', '{"full_name":"Nia Newbie"}')`,
+  [NEWBIE],
+);
+check((await flagOf(NEWBIE)) === false, "a new profile starts without the 'choose your password' step");
+await db.query(`update public.profiles set must_change_password = true where id = $1`, [NEWBIE]);
+await db.query(`insert into public.site_members (site_id, user_id) values ($1, $2)`, [site.id, NEWBIE]);
+check((await flagOf(NEWBIE)) === true, "the server can ask someone to choose their own password");
+
+await as(NEWBIE, () =>
+  expectError(
+    () => db.query(`update public.profiles set must_change_password = false where id = $1`, [NEWBIE]),
+    "only an admin",
+    "people can't skip that step by editing their profile",
+  ),
+);
+await as(NEWBIE, () => db.query(`update public.profiles set full_name = 'Nia N.' where id = $1`, [NEWBIE]));
+check(
+  (await one(`select full_name from public.profiles where id = $1`, [NEWBIE])).full_name === "Nia N." && (await flagOf(NEWBIE)) === true,
+  "they can still change their name while the step is waiting",
+);
+await db.query(`update auth.users set last_sign_in_at = now() where id = $1`, [NEWBIE]);
+check((await flagOf(NEWBIE)) === true, "signing in alone doesn't clear the step");
+await db.query(`update auth.users set encrypted_password = 'their-own' where id = $1`, [NEWBIE]);
+check((await flagOf(NEWBIE)) === false, "choosing a new password clears it");
+await as(ADMIN, () => db.query(`update public.profiles set must_change_password = true where id = $1`, [NEWBIE]));
+check((await flagOf(NEWBIE)) === true, "admins can turn the step back on");
+
+const people = await as(ADMIN, () => all(`select * from public.list_people()`));
+const personRow = (id) => people.find((p) => p.id === id);
+const profileCount = Number((await one(`select count(*) from public.profiles`)).count);
+check(
+  people.length === profileCount && personRow(NEWBIE)?.email === "newbie@example.com" && personRow(NEWBIE)?.full_name === "Nia N.",
+  "admins see everyone on the people list, with their email",
+  `${people.length} of ${profileCount}`,
+);
+check(
+  String(personRow(NEWBIE)?.site_ids) === site.id && personRow(NEWBIE)?.must_change_password === true,
+  "the list shows each person's clubs and whether they still have a temporary password",
+  JSON.stringify(personRow(NEWBIE)),
+);
+check(
+  personRow(MANAGER)?.has_history === true && personRow(NEWBIE)?.has_history === false,
+  "the list shows who has stock history",
+);
+await as(MANAGER, () => expectError(() => db.query(`select * from public.list_people()`), "only an admin", "managers can't see the people list"));
+await as(STAFF, () => expectError(() => db.query(`select * from public.list_people()`), "only an admin", "staff can't see the people list"));
+await as(null, () => expectError(() => db.query(`select * from public.list_people()`), "permission denied", "anonymous visitors can't see it either"));
+
+await as(ADMIN, () =>
+  expectError(
+    () => db.query(`update public.profiles set is_active = false where id = $1`, [ADMIN]),
+    "your own account",
+    "admins can't switch off their own account",
+  ),
+);
+await db.query(`insert into auth.users (id, email) values ($1, 'second-admin@example.com')`, [ADMIN2]);
+await as(ADMIN, () => db.query(`update public.profiles set role = 'admin' where id = $1`, [ADMIN2]));
+await as(ADMIN2, () => db.query(`update public.profiles set is_active = false where id = $1`, [ADMIN]));
+check(
+  (await one(`select is_active from public.profiles where id = $1`, [ADMIN])).is_active === false,
+  "one admin can switch another admin off",
+);
+await as(ADMIN, () =>
+  expectError(() => db.query(`select * from public.list_people()`), "only an admin", "a switched-off admin can't see the people list"),
+);
+await expectError(
+  () => db.query(`update public.profiles set is_active = false where id = $1`, [ADMIN2]),
+  "only admin",
+  "even the server can't switch off the last working admin",
+);
+await as(ADMIN2, () => db.query(`update public.profiles set is_active = true where id = $1`, [ADMIN]));
+check((await one(`select is_active from public.profiles where id = $1`, [ADMIN])).is_active === true, "and can switch them back on");
+
+await db.query(`delete from auth.users where id = $1`, [NEWBIE]);
+check(
+  !(await one(`select 1 from public.profiles where id = $1`, [NEWBIE])) &&
+    !(await one(`select 1 from public.site_members where user_id = $1`, [NEWBIE])),
+  "removing an unused account also removes its profile and club access",
+);
+await expectError(
+  () => db.query(`delete from auth.users where id = $1`, [MANAGER]),
+  "inventory_transactions",
+  "someone with stock history can't be removed, so their history stays",
+);
 
 // ---------------------------------------------------------------------
 console.log(`\n${passed} passed, ${failed} failed\n`);

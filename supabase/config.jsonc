@@ -465,6 +465,15 @@
     // },
   },
 
+  // Server functions in supabase/functions. Pushing to GitHub deploys the ones listed here.
+  "functions": {
+    // Adds accounts, resets passwords, switches accounts off and on (Phase 2A).
+    // Supabase checks the caller is signed in; the function then checks they're an active admin.
+    "people": {
+      "verify_jwt": true
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

@@ -26,6 +26,13 @@
 | Dec 8, 2026 | **Imports never change items already in the app.** | An import only adds new items and places existing items in new locations. Places an item is already in are skipped, so a later count is never overwritten and importing the same file twice adds nothing. Imports never create locations or categories (admins add those first); unknown names are matched to the closest one for the person to confirm. |
 | Dec 8, 2026 | **Imports are saved inside the database, 100 items at a time.** | Each batch is saved completely or not at all (`import_items`), so a dropped connection can't leave half an item behind. Every starting count is written to the history as "Imported from a spreadsheet". |
 | Dec 8, 2026 | **The Manage tab opens on a dashboard.** | Headline numbers (items, running low, out of stock, stock value for managers), what needs attention, recent changes, and items by area and category. Each number links to the matching filtered list. |
+| Dec 8, 2026 | **Staff sign in with email + password, like managers.** | Replaces the planned username + PIN. An admin adds each person on the People page with a temporary password; the person chooses their own at first sign-in. A forgotten password is reset by an admin to a new temporary one, so no emails need to be sent. |
+| Dec 8, 2026 | **No shared-device "Who's using this?" screen.** | Staff use their own phones (see above), so each person simply stays signed in on their own device. |
+| Dec 8, 2026 | **Accounts are created by a small Supabase Edge Function.** | Creating a login needs the database's master key, which must never be in the app or in anyone's hands. The function runs inside Supabase, where that key already lives; the People page asks it to add or reset an account, and it checks that the person asking is an admin. First server-side code in the project; free at this size. |
+| Dec 8, 2026 | **Undo adds a reversing entry; nothing is erased.** | Stock history stays permanent. An undone change and its reversal are shown as a pair, marked "undone". |
+| Dec 8, 2026 | **Problem-report photos are private.** | Stored in their own bucket; only managers and the person who reported can see them. |
+| Dec 8, 2026 | **Phase 2 alerts stay in the app.** | Open problems show on the dashboard and as a badge on the Manage tab. Email alerts arrive with the Phase 3 digest. |
+| Dec 8, 2026 | **The installable app doesn't work offline (yet).** | Adding it to the home screen gives the Bermuda icon, opens full-screen and loads faster; updates still arrive automatically. Working without signal stays in Phase 4. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -38,7 +45,19 @@ Each step ends with something you can use on the live site.
 | **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels | Done (Dec 7) |
 | **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export | Done (Dec 8) |
 
-**Phase 1 is complete.** Next: Phase 2 (employee workflows & history).
+**Phase 1 is complete.**
+
+### Phase 2 build steps
+Staff can't use anything until they can sign in, so people come first. 2B–2E are the staff's daily tools. 2F is manager-only and independent, so it comes last.
+
+| Step | What you get | Status |
+|------|--------------|--------|
+| **2A. People & staff sign-in** | People page for admins: add a person (name, email, role, club, temporary password), change role or club, reset a password, switch an account off (history is kept). First sign-in asks for a new password. | Next |
+| **2B. Staff home & installable app** | Phone-first home: search, *Report a problem*, *My recent activity*. "Add to Home Screen" with the Bermuda icon, plus a short how-to. | |
+| **2C. Faster stock changes + Undo** | Quick *Take 1* / *Count* buttons on item and location pages; **Count this shelf** (count everything on a shelf in one screen); Undo for about 10 seconds after each change. | |
+| **2D. Problem reports** | Report missing / damaged / misplaced / running out, with an optional photo, from an item, a location or home. Manager queue (open → in progress → resolved); staff see the status of their own reports and what's already reported for an item. | |
+| **2E. Full history** | History for each item, location and person; filter by date, person and type of change; download as a spreadsheet. Staff see their own changes, managers see everyone's. | |
+| **2F. Equipment details** | For equipment tracked one by one: asset tag (BC-0042), serial number, model, condition, status, warranty, purchase details and a maintenance log with next-due dates. | |
 
 ---
 
@@ -315,7 +334,7 @@ These rules are enforced **in the database** (Supabase "row-level security"), no
 | **B. Individual accounts, quick sign-in (recommended)** | Managers and admins use email + password. Staff are added by name (no email needed) and sign in with a username and 6-digit PIN. Devices stay signed in. On shared club devices there's a POS-style **"Who's using this?"** screen: tap your name, enter your PIN. Repeated wrong PINs lock the account temporarily. |
 | C. One shared "staff" login | Not recommended: it defeats activity tracking, one of your core goals. |
 
-Phase 1 ships with admin/manager email sign-in (you're the main user while loading data). Staff PIN sign-in and the shared-device screen arrive in Phase 2, when staff workflows go live.
+**Decided Dec 8, 2026: option A for everyone.** Staff use their own phones and stay signed in, so a password is only typed on a new phone. Admins create accounts on the People page (Phase 2A) with a temporary password, and the person picks their own at first sign-in. The shared-device screen isn't needed.
 
 ---
 
@@ -342,12 +361,14 @@ Each phase ends with a working, deployed app that you test with real data before
 **Done when:** your real inventory is loaded and anyone can find any item in under 10 seconds.
 
 ### Phase 2: Employee workflows & history
+- People page: add staff with email + temporary password, set role and club, reset passwords, switch accounts off.
 - Staff home screen designed for phones; installable to the home screen.
-- Take / Add / Count / Move in two taps, with a short undo window.
+- Take / Add / Count / Move in two taps, "Count this shelf", and a short undo window.
 - Report missing / damaged / misplaced with a photo; manager issue queue.
 - Activity history per item, location, and person.
-- Staff PIN sign-in and shared-device "switch user."
 - Asset details: condition, serial number, warranty, maintenance log.
+
+**Done when:** every staff member is signed in on their own phone and uses the app for counts and problem reports instead of texts and paper.
 
 ### Phase 3: Par levels, alerts & reordering
 - Club-wide par and restock-to per item, plus optional per-location par.
@@ -389,7 +410,5 @@ Drawn from the Bermuda Club logo: pink golf ball, turf green-teal, script "Club.
 ---
 
 ## 9. Open questions (current)
-1. Will hourly staff use their own phones, shared club devices, or both?
-2. Is there, or could there be, more than one Bermuda Club location?
-3. Should retail merchandise sold to members and speakeasy bar stock be tracked here?
-4. OK to install Node.js and Git on this PC, and to set up club-owned Supabase / GitHub / Cloudflare accounts for Phase 0?
+The original four questions are answered (see the decisions log). Still to settle, before step 2F:
+1. Which equipment should be tracked one by one (e.g. the Dyson vacuum, sim projectors, sauna heater, gym machines), and does the club already use asset tags?

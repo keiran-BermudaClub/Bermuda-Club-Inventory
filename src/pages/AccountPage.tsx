@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronRight, LogOut } from "lucide-react";
+import { Check, ChevronRight, KeyRound, LogOut } from "lucide-react";
+import { NewPasswordForm } from "../components/NewPasswordForm";
 import { Avatar, buttonClasses, Card, PageHeader } from "../components/ui";
 import { initials, ROLE_LABELS, useAuth } from "../lib/auth";
 import { friendlyError, supabase } from "../lib/supabase";
@@ -75,6 +76,57 @@ function NameForm() {
         )}
       </p>
     </form>
+  );
+}
+
+function PasswordCard() {
+  const { session } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [changed, setChanged] = useState(false);
+
+  return (
+    <Card>
+      <h2 className="font-display text-xl font-semibold text-ink">Password</h2>
+      {open ? (
+        <div className="mt-4 max-w-sm">
+          <NewPasswordForm
+            email={session?.user.email}
+            submitLabel="Change password"
+            autoFocus
+            onDone={() => {
+              setOpen(false);
+              setChanged(true);
+            }}
+          />
+          <button type="button" onClick={() => setOpen(false)} className={buttonClasses("quiet", "md", "mt-2 -ml-2")}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <div className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-ink-muted" role="status">
+            {changed ? (
+              <span className="inline-flex items-center gap-1 text-ok">
+                <Check aria-hidden className="size-4" /> Password changed. Use the new one next time you sign in.
+              </span>
+            ) : (
+              "Forgot it? An admin can give you a temporary one."
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(true);
+              setChanged(false);
+            }}
+            className={buttonClasses("secondary", "md", "shrink-0 self-start sm:self-auto")}
+          >
+            <KeyRound aria-hidden className="size-4" />
+            Change password
+          </button>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -153,6 +205,8 @@ export function AccountPage() {
             </DetailRow>
           </dl>
         </Card>
+
+        <PasswordCard />
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <nav aria-label="More settings" className="flex flex-col gap-1 sm:flex-row sm:gap-2">

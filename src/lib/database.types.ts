@@ -414,6 +414,7 @@ export type Database = {
           full_name: string
           id: string
           is_active: boolean
+          must_change_password: boolean
           role: Database["public"]["Enums"]["app_role"]
           updated_at: string
         }
@@ -423,6 +424,7 @@ export type Database = {
           full_name?: string
           id: string
           is_active?: boolean
+          must_change_password?: boolean
           role?: Database["public"]["Enums"]["app_role"]
           updated_at?: string
         }
@@ -431,6 +433,7 @@ export type Database = {
           full_name?: string
           id?: string
           is_active?: boolean
+          must_change_password?: boolean
           role?: Database["public"]["Enums"]["app_role"]
           updated_at?: string
         }
@@ -642,6 +645,21 @@ export type Database = {
       import_items: {
         Args: { p_items: Json; p_site_id: string }
         Returns: Json
+      }
+      list_people: {
+        Args: never
+        Returns: {
+          created_at: string
+          email: string
+          full_name: string
+          has_history: boolean
+          id: string
+          is_active: boolean
+          last_sign_in_at: string | null
+          must_change_password: boolean
+          role: Database["public"]["Enums"]["app_role"]
+          site_ids: string[]
+        }[]
       }
       move_stock: {
         Args: {

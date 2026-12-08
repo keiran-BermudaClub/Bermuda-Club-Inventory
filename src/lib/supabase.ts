@@ -91,6 +91,15 @@ export function friendlyError(error: unknown): string {
   if (/email not confirmed/i.test(message)) {
     return "This account hasn't been confirmed yet. Ask an admin to confirm it.";
   }
+  if (/user is banned|user_banned/i.test(message)) {
+    return "This account is switched off. Ask an admin to switch it back on.";
+  }
+  if (/different from the old password|same_password/i.test(message)) {
+    return "Your new password must be different from the one you have now.";
+  }
+  if (/reauthenticat/i.test(message)) {
+    return "For your security, sign out and sign back in, then change your password.";
+  }
   if (/could not find the function|schema cache/i.test(message)) {
     return "The app was just updated. Reload the page and try again.";
   }

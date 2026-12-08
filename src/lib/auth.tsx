@@ -162,12 +162,12 @@ export function useAuth(): AuthContextValue {
 }
 
 /** "Keiran Smith" → "Keiran"; falls back gracefully. */
-export function firstName(profile: Profile | null): string {
+export function firstName(profile: Pick<Profile, "full_name"> | null): string {
   return profile?.full_name.trim().split(/\s+/)[0] ?? "";
 }
 
 /** "Keiran Smith" → "KS" */
-export function initials(profile: Profile | null): string {
+export function initials(profile: Pick<Profile, "full_name"> | null): string {
   const parts = profile?.full_name.trim().split(/\s+/).filter(Boolean) ?? [];
   return (parts[0]?.[0] ?? "?").toUpperCase() + (parts[1]?.[0] ?? "").toUpperCase();
 }

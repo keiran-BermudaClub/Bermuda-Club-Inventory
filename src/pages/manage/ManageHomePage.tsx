@@ -74,7 +74,7 @@ const TILES: Tile[] = [
   { label: "Locations", hint: "Rooms, closets and shelves, up to 6 levels deep", icon: MapPin, to: "/manage/locations", adminOnly: true },
   { label: "Categories", hint: "How items are grouped, like Cleaning or Retail", icon: LayoutGrid, to: "/manage/categories", adminOnly: true },
   { label: "Vendors", hint: "Where you buy from, with contacts and account numbers", icon: Truck, to: "/manage/vendors" },
-  { label: "People", hint: "Invite staff and set roles. For now, add people in Supabase.", icon: Users, phase: "2", adminOnly: true },
+  { label: "People", hint: "Add staff, set roles and reset passwords", icon: Users, to: "/manage/people", adminOnly: true },
 ];
 
 export function ManageHomePage() {
