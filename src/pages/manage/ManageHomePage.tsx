@@ -1,18 +1,39 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { ChevronLeft, LayoutGrid, MapPin, Package, Truck, Users, ChartColumn, type LucideIcon } from "lucide-react";
 import { PageHeader, PhaseTag } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { cn } from "../../lib/cn";
 
-/** Small "‹ Manage" link at the top of each management screen. */
-export function BackLink({ to = "/manage", label = "Manage" }: { to?: string; label?: string }) {
+/**
+ * Small "‹ Manage" link at the top of each management screen.
+ * With `preferHistory`, it becomes "‹ Back" and returns to the previous
+ * screen (search results, a location…) when there is one in this app.
+ */
+export function BackLink({
+  to = "/manage",
+  label = "Manage",
+  preferHistory = false,
+}: {
+  to?: string;
+  label?: string;
+  preferHistory?: boolean;
+}) {
+  const navigate = useNavigate();
+  // The router numbers each screen in this tab's history; 0 means this is the first one.
+  const canGoBack = preferHistory && Number(window.history.state?.idx ?? 0) > 0;
   return (
     <Link
       to={to}
+      onClick={(e) => {
+        if (canGoBack) {
+          e.preventDefault();
+          navigate(-1);
+        }
+      }}
       className="-ml-2 mb-4 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-lagoon hover:bg-lagoon-tint"
     >
       <ChevronLeft aria-hidden className="size-4" />
-      {label}
+      {canGoBack ? "Back" : label}
     </Link>
   );
 }

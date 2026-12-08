@@ -8,6 +8,9 @@ import { ManageVendorsPage } from "./pages/manage/ManageVendorsPage";
 import { ManageItemsPage } from "./pages/manage/ManageItemsPage";
 import { ItemEditorPage } from "./pages/manage/ItemEditorPage";
 import { ItemPage } from "./pages/ItemPage";
+import { LabelLinkPage } from "./pages/LabelLinkPage";
+import { LocationPage } from "./pages/LocationPage";
+import { LocationsPage } from "./pages/LocationsPage";
 import { HomePage } from "./pages/HomePage";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { StyleGuidePage } from "./pages/StyleGuidePage";
@@ -28,16 +31,10 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <HomePage /> },
-      {
-        path: "locations",
-        element: (
-          <ComingSoonPage
-            title="Locations"
-            phase={1}
-            description="Browse every room, closet and shelf, then see what's stored there, grouped by category. Each location's page becomes the target of its QR label."
-          />
-        ),
-      },
+      { path: "locations", element: <LocationsPage /> },
+      { path: "locations/:id", element: <LocationPage /> },
+      // Short link printed on each location's QR label.
+      { path: "l/:code", element: <LabelLinkPage /> },
       {
         path: "low-stock",
         element: (

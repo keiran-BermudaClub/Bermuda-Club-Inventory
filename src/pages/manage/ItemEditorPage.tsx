@@ -43,9 +43,15 @@ type FormState = {
 
 const numberText = (n: number | null | undefined) => (n == null ? "" : String(n));
 
-function initialState(item: Item | null, cost: number | null, par: number | null, locationId: string | null): FormState {
+function initialState(
+  item: Item | null,
+  cost: number | null,
+  par: number | null,
+  locationId: string | null,
+  startName = "",
+): FormState {
   return {
-    name: item?.name ?? "",
+    name: item?.name ?? startName,
     categoryId: item?.category_id ?? "",
     itemType: item?.item_type ?? "consumable",
     unit: item?.unit ?? "each",
@@ -97,7 +103,16 @@ export function ItemEditorPage() {
   });
 
   if (!id) {
-    return <ItemForm key="new" item={null} cost={null} par={null} startLocationId={searchParams.get("location")} />;
+    return (
+      <ItemForm
+        key="new"
+        item={null}
+        cost={null}
+        par={null}
+        startLocationId={searchParams.get("location")}
+        startName={searchParams.get("name")?.trim().slice(0, 120) ?? ""}
+      />
+    );
   }
   if (query.isPending) return <p className="text-sm text-ink-muted">Loading item…</p>;
   if (query.isError) return <p className="text-sm text-out">{friendlyError(query.error)}</p>;
@@ -122,7 +137,13 @@ function Section(props: { title: string; description?: ReactNode; children: Reac
   );
 }
 
-function ItemForm(props: { item: Item | null; cost: number | null; par: number | null; startLocationId: string | null }) {
+function ItemForm(props: {
+  item: Item | null;
+  cost: number | null;
+  par: number | null;
+  startLocationId: string | null;
+  startName?: string;
+}) {
   const { item } = props;
   const isNew = !item;
   const { currentSite, isManager } = useAuth();
@@ -134,7 +155,7 @@ function ItemForm(props: { item: Item | null; cost: number | null; par: number |
   const locations = useSiteLocations();
   const nameRef = useRef<HTMLInputElement>(null);
 
-  const [form, setForm] = useState<FormState>(() => initialState(item, props.cost, props.par, props.startLocationId));
+  const [form, setForm] = useState<FormState>(() => initialState(item, props.cost, props.par, props.startLocationId, props.startName));
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoRemoved, setPhotoRemoved] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);

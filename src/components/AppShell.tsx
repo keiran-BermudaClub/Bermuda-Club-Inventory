@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router";
+import { NavLink, Outlet, ScrollRestoration } from "react-router";
 import { LayoutDashboard, MapPin, Search, TriangleAlert, type LucideIcon } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import { Avatar } from "./ui";
@@ -124,6 +124,8 @@ export function AppShell() {
             <Outlet />
           </div>
         </main>
+        {/* New pages open at the top; Back returns to where you were. */}
+        <ScrollRestoration />
       </div>
 
       {/* Phone / tablet bottom tab bar */}

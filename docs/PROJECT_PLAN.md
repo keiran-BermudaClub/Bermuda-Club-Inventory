@@ -20,6 +20,8 @@
 | Dec 7, 2026 | **Database changes deploy from GitHub.** | Supabase is connected to the GitHub repository, so a new file in `supabase/migrations` goes live on the database within about a minute of being pushed to `main`. Every change is tested locally first (`npm run test:db`). |
 | Dec 7, 2026 | **Photos are shrunk on the phone, then stored in a Supabase "photos" bucket.** | Each photo becomes a ~150–300 KB picture plus a ~15 KB thumbnail, so the free 1 GB holds thousands. Only managers and admins can add or remove photos. Photos are viewable by direct link (long random addresses, never listed anywhere); item photos aren't sensitive, and this keeps them fast and cacheable. Sensitive photos (e.g. issue reports in Phase 2) will use a separate private bucket. |
 | Dec 7, 2026 | **No two active items share a name; items with stock on hand can't be archived.** | Avoids "which Shampoo?" confusion in search. Archived names can be reused. Same "count it out first" rule as locations. |
+| Dec 7, 2026 | **Search runs on the phone, not in the database.** | The app already loads the club's item list, so searching it on the device gives results instantly as you type and keeps working on patchy Wi-Fi. It forgives typos, plurals and nicknames, and understands places ("balls sim 2"). Comfortable up to a few thousand items; past that, it moves into the database (the indexes for that already exist). Tested with `npm run test:search`. |
+| Dec 7, 2026 | **QR labels point to a short code (`/l/VXH6T6`), not the location's name.** | Short codes make simpler QR patterns that scan from further away, and a label keeps working if the location is renamed or moved. Every location already has its code; printing labels comes in Phase 4. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -29,8 +31,8 @@ Each step ends with something you can use on the live site.
 | **1A. Database & sign-in** | All Phase 1 tables, security rules and history ledger; your locations and categories pre-loaded; sign-in screen and your admin account | Done (Dec 7) |
 | **1B. Locations & categories** | Location tree manager (add, rename, move, reorder, duplicate, archive); categories and vendors | Done (Dec 7) |
 | **1C. Items & stock** | Item editor with photo; place items in locations; set quantities | Done (Dec 7) |
-| **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels | Next |
-| **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export | |
+| **1D. "Where is it?" search** | Typo-tolerant search; location pages (Location → Category → Item), ready for QR labels | Done (Dec 7) |
+| **1E. Dashboard & spreadsheets** | Management dashboard; spreadsheet import for the initial load; export | Next |
 
 ---
 

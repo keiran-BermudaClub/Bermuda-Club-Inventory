@@ -99,7 +99,11 @@ export function ItemPage() {
       .sort((a, b) => position(a.locationId) - position(b.locationId) || a.fullPath.localeCompare(b.fullPath));
   }, [stockQuery.data, locations.order]);
 
-  const back = isManager ? <BackLink to="/manage/items" label="Items" /> : <BackLink to="/" label="Find" />;
+  const back = isManager ? (
+    <BackLink to="/manage/items" label="Items" preferHistory />
+  ) : (
+    <BackLink to="/" label="Find" preferHistory />
+  );
 
   if (itemQuery.isPending) return <>{back}<p className="text-sm text-ink-muted">Loading…</p></>;
   if (itemQuery.isError) return <>{back}<p className="text-sm text-out">{friendlyError(itemQuery.error)}</p></>;

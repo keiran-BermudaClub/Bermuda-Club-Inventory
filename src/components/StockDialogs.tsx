@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { Check, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { Dialog } from "./Dialog";
 import { Field, FormActions, FormError, inputClasses, textareaClasses } from "./forms";
+import { ItemPhoto } from "./ItemPhoto";
 import { LocationPicker } from "./LocationPicker";
 import { useToast } from "./Toast";
 import { useAuth } from "../lib/auth";
@@ -94,6 +96,8 @@ export function StockChangeDialog(props: {
   place: StockPlace | null;
   locations: LocationNode[];
   locationsLoading?: boolean;
+  /** Show an "Item details" link (when opened from somewhere other than the item's own page). */
+  itemLink?: boolean;
 }) {
   return (
     <Dialog
@@ -113,6 +117,7 @@ function StockChangeForm(props: {
   place: StockPlace;
   locations: LocationNode[];
   locationsLoading?: boolean;
+  itemLink?: boolean;
 }) {
   const { item, place } = props;
   const { isManager } = useAuth();
@@ -197,9 +202,16 @@ function StockChangeForm(props: {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <p className="text-sm text-ink-muted">
-        Right now: <span className="tabular font-semibold text-ink">{qtyWithUnit(current, item.unit)}</span>
-      </p>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-sm text-ink-muted">
+          Right now: <span className="tabular font-semibold text-ink">{qtyWithUnit(current, item.unit)}</span>
+        </p>
+        {props.itemLink && (
+          <Link to={`/items/${item.id}`} onClick={props.onClose} className="text-sm font-medium text-lagoon hover:underline">
+            Item details
+          </Link>
+        )}
+      </div>
 
       <div role="radiogroup" aria-label="What are you doing?" className="grid gap-1 rounded-xl bg-sand-deep p-1" style={{ gridTemplateColumns: `repeat(${modes.length}, minmax(0, 1fr))` }}>
         {modes.map((m) => (
@@ -371,5 +383,191 @@ function PlaceItemForm(props: {
       <FormError message={save.error ? friendlyError(save.error) : null} />
       <FormActions onCancel={props.onClose} submitLabel="Place it here" busy={save.isPending} disabled={!locationId || Boolean(problem)} />
     </form>
+  );
+}
+
+/* ---------- Put an existing item in this location (managers, from a location page) ---------- */
+
+export type PickableItem = { id: string; name: string; unit: string; photoPath: string | null; icon?: string | null };
+
+export function PlaceExistingItemDialog(props: {
+  open: boolean;
+  onClose: () => void;
+  location: { id: string; name: string; fullPath: string };
+  /** Active items, in name order. */
+  items: PickableItem[];
+  /** The forgiving search, so typos work here too. */
+  search: (query: string) => PickableItem[];
+  /** Items already kept here (can't be chosen again). */
+  alreadyHere: Set<string>;
+}) {
+  return (
+    <Dialog
+      open={props.open}
+      onClose={props.onClose}
+      title="Place an item here"
+      description={<>Choose something already in the app that's also kept at {props.location.fullPath}.</>}
+    >
+      {props.open && <PlaceExistingForm {...props} />}
+    </Dialog>
+  );
+}
+
+function PlaceExistingForm(props: {
+  onClose: () => void;
+  location: { id: string; name: string; fullPath: string };
+  items: PickableItem[];
+  search: (query: string) => PickableItem[];
+  alreadyHere: Set<string>;
+}) {
+  const toast = useToast();
+  const refresh = useRefreshStock();
+  const [itemId, setItemId] = useState<string | null>(null);
+  const [amount, setAmount] = useState("");
+  const item = props.items.find((i) => i.id === itemId);
+
+  const value = parseQty(amount);
+  const problem = Number.isNaN(value) ? "Enter a number, like 3 or 2.5." : null;
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!item) throw new Error("Choose an item.");
+      if (problem) throw new Error(problem);
+      must(
+        await supabase!.rpc("record_stock_change", {
+          p_item_id: item.id,
+          p_location_id: props.location.id,
+          p_change_type: "initial",
+          p_quantity: value ?? 0,
+        }),
+      );
+      return item;
+    },
+    onSuccess: async (placed) => {
+      await refresh(placed.id);
+      toast(`${placed.name} placed in ${props.location.name}`);
+      props.onClose();
+    },
+  });
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+      className="flex flex-col gap-4"
+    >
+      <ItemPicker
+        label="Item"
+        items={props.items}
+        search={props.search}
+        value={itemId}
+        onChange={setItemId}
+        unavailable={props.alreadyHere}
+      />
+      {item && (
+        <Field
+          label="How many are there now?"
+          htmlFor="place-existing-amount"
+          hint={problem ?? `Counted in ${unitLabel(item.unit, 2)}. Leave blank for none.`}
+        >
+          <QuantityInput id="place-existing-amount" value={amount} onChange={setAmount} />
+        </Field>
+      )}
+      <FormError message={save.error ? friendlyError(save.error) : null} />
+      <FormActions onCancel={props.onClose} submitLabel="Place it here" busy={save.isPending} disabled={!item || Boolean(problem)} />
+    </form>
+  );
+}
+
+/** Choose one item: type to narrow the list (typos are fine), tap to pick. */
+function ItemPicker(props: {
+  label: string;
+  items: PickableItem[];
+  search: (query: string) => PickableItem[];
+  value: string | null;
+  onChange: (id: string) => void;
+  unavailable: Set<string>;
+}) {
+  const id = useId();
+  const [filter, setFilter] = useState("");
+  const q = filter.trim();
+  const shown = q ? props.search(q) : props.items;
+  const selected = props.items.find((i) => i.id === props.value);
+
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-medium text-ink">{props.label}</legend>
+      {selected && (
+        <p className="mb-2 text-sm text-ink-muted">
+          Chosen: <span className="font-medium text-ink">{selected.name}</span>
+        </p>
+      )}
+      <div className="overflow-hidden rounded-xl border border-line">
+        <div className="relative border-b border-line">
+          <label htmlFor={`${id}-filter`} className="sr-only">
+            Find an item
+          </label>
+          <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+          <input
+            id={`${id}-filter`}
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Type to find an item"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="search"
+            onKeyDown={(e) => {
+              // Enter picks the only match instead of submitting the form.
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const choices = shown.filter((i) => !props.unavailable.has(i.id));
+                if (choices.length === 1) props.onChange(choices[0].id);
+              }
+            }}
+            className={cn(inputClasses, "rounded-none border-0 pl-10 focus:ring-0")}
+          />
+        </div>
+        <div role="radiogroup" aria-label={props.label} className="max-h-64 overflow-y-auto overscroll-contain">
+          {props.items.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-ink-muted">No items have been added yet.</p>
+          ) : shown.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-ink-muted">No item matches “{q}”.</p>
+          ) : (
+            shown.map((item) => {
+              const here = props.unavailable.has(item.id);
+              const isSelected = item.id === props.value;
+              return (
+                <label
+                  key={item.id}
+                  className={cn(
+                    "flex min-h-12 cursor-pointer items-center gap-3 border-b border-line/60 px-3 py-1.5 text-sm last:border-b-0 has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-inset has-[input:focus-visible]:ring-lagoon",
+                    isSelected ? "bg-lagoon-tint text-ink" : "hover:bg-sand",
+                    here && "cursor-not-allowed text-ink-muted hover:bg-transparent",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={`${id}-item`}
+                    value={item.id}
+                    checked={isSelected}
+                    disabled={here}
+                    onChange={() => props.onChange(item.id)}
+                    className="sr-only"
+                  />
+                  <ItemPhoto path={item.photoPath} icon={item.icon} className={cn("size-9 rounded-lg", here && "opacity-60")} />
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  {here && <span className="shrink-0 text-xs">Already here</span>}
+                  {isSelected && <Check aria-hidden className="size-4 shrink-0 text-lagoon" />}
+                </label>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </fieldset>
   );
 }

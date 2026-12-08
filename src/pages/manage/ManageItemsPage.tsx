@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArchiveRestore, ChevronRight, Package, Plus, Search } from "lucide-react";
@@ -11,6 +11,7 @@ import { useAuth } from "../../lib/auth";
 import { cn } from "../../lib/cn";
 import { qtyWithUnit } from "../../lib/items";
 import { useCategories, useItemList, type ItemListRow } from "../../lib/queries";
+import { itemSearcher } from "../../lib/search";
 import { getStockStatus } from "../../lib/stock";
 import { friendlyError, must, supabase } from "../../lib/supabase";
 
@@ -25,12 +26,23 @@ export function ManageItemsPage() {
 
   const categoryById = useMemo(() => new Map((categories.data ?? []).map((c) => [c.id, c])), [categories.data]);
 
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // Same forgiving search as the home screen (typos, nicknames, barcodes), keeping A–Z order.
+  const search = useMemo(
+    () =>
+      itemSearcher(items.data ?? [], (i) => ({
+        name: i.name,
+        aliases: i.aliases,
+        categoryName: i.categoryId ? categoryById.get(i.categoryId)?.name : null,
+        codes: [i.barcode, i.sku],
+        places: [],
+      })),
+    [items.data, categoryById],
+  );
+  const q = useDeferredValue(filter.trim());
+  const found = useMemo(() => (q ? new Set(search(q, 100_000).map((m) => m.item.id)) : null), [search, q]);
   const matches = (item: ItemListRow) => {
     if (categoryId === "none" ? item.categoryId !== null : categoryId && item.categoryId !== categoryId) return false;
-    if (!words.length) return true;
-    const haystack = [item.name, ...item.aliases].join(" ").toLowerCase();
-    return words.every((w) => haystack.includes(w));
+    return !found || found.has(item.id);
   };
   const all = items.data ?? [];
   const active = all.filter((i) => !i.isArchived);
@@ -171,14 +183,14 @@ export function ManageItemsPage() {
 }
 
 function ItemRow({ item, icon, categoryName }: { item: ItemListRow; icon?: string | null; categoryName?: string }) {
-  const placed = item.places > 0;
+  const placed = item.places.length > 0;
   return (
     <Link to={`/items/${item.id}`} className="flex items-center gap-3 px-3 py-3 transition-colors hover:bg-sand sm:px-4">
       <ItemPhoto path={item.photoPath} icon={icon} />
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 font-medium leading-snug text-ink">{item.name}</span>
         <span className="block truncate text-sm text-ink-muted">
-          {[categoryName, placed ? (item.places === 1 ? "1 place" : `${item.places} places`) : "Not placed yet"]
+          {[categoryName, placed ? (item.places.length === 1 ? "1 place" : `${item.places.length} places`) : "Not placed yet"]
             .filter(Boolean)
             .join(" · ")}
         </span>
