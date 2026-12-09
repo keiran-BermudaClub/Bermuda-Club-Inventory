@@ -45,6 +45,9 @@ type AuthContextValue = {
   isAdmin: boolean;
   isManager: boolean;
   sites: Site[];
+  /** loading · ready · error: whether the list of clubs this person can use has arrived. */
+  sitesStatus: "loading" | "ready" | "error";
+  refreshSites: () => Promise<unknown>;
   currentSite: Site | null;
   setCurrentSiteId: (siteId: string) => void;
   signIn: (email: string, password: string) => Promise<void>;
@@ -145,6 +148,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAdmin: role === "admin",
     isManager: role === "admin" || role === "manager",
     sites,
+    sitesStatus: sitesQuery.isError ? "error" : sitesQuery.isSuccess ? "ready" : "loading",
+    refreshSites: sitesQuery.refetch,
     currentSite,
     setCurrentSiteId,
     signIn,

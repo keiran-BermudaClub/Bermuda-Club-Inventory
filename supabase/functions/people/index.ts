@@ -146,10 +146,16 @@ async function createPerson(admin: SupabaseClient, body: Record<string, unknown>
       .update({ full_name: fullName, role, must_change_password: true })
       .eq("id", id);
     if (profileError) throw databaseProblem(profileError);
+    // With one club the database has already linked them to it, so links that exist are fine.
     if (role !== "admin" && siteIds.length) {
       const { error: membersError } = await admin
         .from("site_members")
-        .insert(siteIds.map((site_id) => ({ site_id, user_id: id })));
+        .upsert(siteIds.map((site_id) => ({ site_id, user_id: id })), { onConflict: "site_id,user_id", ignoreDuplicates: true });
+      if (membersError) throw databaseProblem(membersError);
+    }
+    // Admins see every club; they don't need (or keep) a link to one.
+    if (role === "admin") {
+      const { error: membersError } = await admin.from("site_members").delete().eq("user_id", id);
       if (membersError) throw databaseProblem(membersError);
     }
   } catch (e) {

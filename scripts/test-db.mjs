@@ -147,7 +147,14 @@ const roles = Object.fromEntries((await all(`select id, role, full_name from pub
 check(roles[ADMIN]?.role === "admin" && roles[ADMIN]?.full_name === "Club Owner", "first account becomes admin");
 check(roles[STAFF]?.role === "staff" && roles[STAFF]?.full_name === "staff", "later accounts start as staff");
 await db.query(`update public.profiles set role = 'manager' where id = $1`, [MANAGER]);
-await db.query(`insert into public.site_members (site_id, user_id) values ($1, $2), ($1, $3)`, [site.id, MANAGER, STAFF]);
+const linked = (await all(`select user_id from public.site_members where site_id = $1`, [site.id])).map((r) => r.user_id);
+check(
+  [MANAGER, STAFF, OUTSIDER].every((id) => linked.includes(id)) && !linked.includes(ADMIN),
+  "with one club, new accounts are linked to it automatically (however they were made)",
+  JSON.stringify(linked),
+);
+// The outsider plays someone who isn't part of this club.
+await db.query(`delete from public.site_members where user_id = $1`, [OUTSIDER]);
 
 await as(STAFF, () =>
   expectError(() => db.query(`update public.profiles set role = 'admin' where id = $1`, [STAFF]), "only an admin", "staff cannot promote themselves"),
@@ -562,6 +569,10 @@ await db.query(
   [NEWBIE],
 );
 check((await flagOf(NEWBIE)) === false, "a new profile starts without the 'choose your password' step");
+check(
+  !(await one(`select 1 from public.site_members where user_id = $1`, [NEWBIE])),
+  "with two clubs, new accounts aren't linked to one automatically (an admin chooses)",
+);
 await db.query(`update public.profiles set must_change_password = true where id = $1`, [NEWBIE]);
 await db.query(`insert into public.site_members (site_id, user_id) values ($1, $2)`, [site.id, NEWBIE]);
 check((await flagOf(NEWBIE)) === true, "the server can ask someone to choose their own password");

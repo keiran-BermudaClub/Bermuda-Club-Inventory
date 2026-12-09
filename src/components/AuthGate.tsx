@@ -122,6 +122,35 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   if (auth.profile?.must_change_password) return <ChoosePasswordScreen />;
 
+  // Without a club there's nothing to show (every list belongs to a club), so say why
+  // rather than waiting forever.
+  if (auth.sitesStatus === "ready" && auth.sites.length === 0) {
+    return (
+      <MessageCard
+        title={auth.isAdmin ? "No clubs set up yet" : "You're not linked to a club yet"}
+        actions={
+          <>
+            <button type="button" onClick={() => auth.refreshSites()} className={buttonClasses("primary", "md", "w-full")}>
+              <RefreshCw aria-hidden className="size-4" />
+              Try again
+            </button>
+            {signOutButton}
+          </>
+        }
+      >
+        {auth.isAdmin ? (
+          "There isn't a club in the app yet, so there's nothing to show."
+        ) : (
+          <>
+            You're signed in as <span className="font-medium text-ink">{auth.session?.user.email}</span>, but your
+            account isn't linked to a club, so there's nothing to show yet. Ask an admin to add you to your club on the
+            People page, then tap Try again.
+          </>
+        )}
+      </MessageCard>
+    );
+  }
+
   return <>{children}</>;
 }
 

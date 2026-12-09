@@ -179,10 +179,12 @@ function displayName(person: Person): string {
   return person.full_name.trim() || person.email;
 }
 
+const NO_CLUB = "No club yet";
+
 function clubsLabel(person: Person, siteNames: Map<string, string>): string {
   if (person.role === "admin") return "Every club";
   const names = person.site_ids.map((id) => siteNames.get(id)).filter(Boolean);
-  return names.length ? names.join(", ") : "No club yet";
+  return names.length ? names.join(", ") : NO_CLUB;
 }
 
 function RoleBadge({ role }: { role: AppRole }) {
@@ -219,7 +221,12 @@ function PersonRow(props: { person: Person; isYou: boolean; clubs: string; onEdi
         </p>
         <p className="truncate text-sm text-ink-muted">{person.email}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
-          <span>{props.clubs}</span>
+          {props.clubs === NO_CLUB ? (
+            // They'd see nothing in the app: open their details and Save to link them.
+            <span className="inline-flex items-center rounded-full bg-low-tint px-2 py-0.5 font-semibold text-low">{NO_CLUB}</span>
+          ) : (
+            <span>{props.clubs}</span>
+          )}
           <span aria-hidden>·</span>
           <span>{person.last_sign_in_at ? `Last signed in ${timeAgo(person.last_sign_in_at)}` : "Never signed in"}</span>
           {person.must_change_password && (

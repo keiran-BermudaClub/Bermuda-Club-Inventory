@@ -47,7 +47,7 @@ export function SignInPage() {
     <BrandedScreen>
       <div className="rounded-2xl border border-line bg-white p-6 shadow-[0_1px_2px_rgba(31,42,48,0.04)]">
         <h1 className="font-display text-2xl font-semibold text-ink">Sign in</h1>
-        <p className="mt-1 text-sm text-ink-muted">Use the email and password your manager set up for you.</p>
+        <p className="mt-1 text-sm text-ink-muted">Use your email and the password you were given.</p>
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 flex flex-col gap-4">
           <div>
@@ -112,7 +112,7 @@ export function SignInPage() {
       <p className="mt-6 text-center text-sm leading-relaxed text-ink-muted">
         Forgot your password or need an account?
         <br />
-        Ask a manager or admin.
+        Ask an admin.
       </p>
     </BrandedScreen>
   );
