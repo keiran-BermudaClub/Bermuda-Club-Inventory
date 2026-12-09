@@ -1,16 +1,28 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { useId, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX, Download, FileSpreadsheet, TriangleAlert, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { BackLink } from "./ManageHomePage";
-import { inputClasses } from "../../components/forms";
+import {
+  ChoiceRow,
+  ColumnsCard,
+  FileCard,
+  Heading,
+  initialColumns,
+  NoteList,
+  Notice,
+  ProgressCard,
+  Step,
+  StoppedCard,
+  type LoadedFile,
+} from "./importParts";
+import { LocationImportReview } from "./LocationImport";
 import { useToast } from "../../components/Toast";
 import { buttonClasses, Card, PageHeader } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { cn } from "../../lib/cn";
-import { buildImportTemplate, buildInventoryExport, TEMPLATE_SHEET } from "../../lib/exportItems";
+import { buildImportTemplate, buildInventoryExport, buildLocationTemplate, TEMPLATE_SHEET } from "../../lib/exportItems";
 import {
-  clean,
   FIELDS,
   findHeaderRow,
   importPayload,
@@ -20,7 +32,6 @@ import {
   type FieldKey,
   type ImportContext,
   type ImportPlan,
-  type RowNote,
 } from "../../lib/importItems";
 import { ITEM_TYPE_LABELS, qtyWithUnit } from "../../lib/items";
 import { useInventory, useVendors } from "../../lib/queries";
@@ -31,18 +42,61 @@ import { friendlyError, must, supabase } from "../../lib/supabase";
 /** Items sent to the database per step. Each step is saved completely or not at all. */
 const BATCH_SIZE = 100;
 
+type ImportKind = "items" | "locations";
+
 export function SpreadsheetsPage() {
+  // ?import=locations opens the location import (Manage › Locations links here).
+  const [params, setParams] = useSearchParams();
+  const kind: ImportKind = params.get("import") === "locations" ? "locations" : "items";
+
   return (
     <div>
       <BackLink />
       <PageHeader
         eyebrow="Manage"
         title="Spreadsheets"
-        description="Add many items at once from an Excel file, or download everything to keep a copy or share it."
+        description="Add many items or locations at once from an Excel file, or download everything to keep a copy or share it."
       />
       <div className="flex flex-col gap-10">
         <Downloads />
-        <Importer />
+        <section aria-labelledby="import-heading">
+          <h2 id="import-heading" className="mb-4 scroll-mt-24 font-display text-2xl font-semibold text-ink">
+            Import
+          </h2>
+          <KindSwitch value={kind} onChange={(k) => setParams(k === "locations" ? { import: "locations" } : {}, { replace: true })} />
+          {/* A new key starts afresh, so switching never carries a file across. */}
+          <Importer key={kind} kind={kind} />
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function KindSwitch(props: { value: ImportKind; onChange: (kind: ImportKind) => void }) {
+  const options: { value: ImportKind; label: string }[] = [
+    { value: "items", label: "Items" },
+    { value: "locations", label: "Locations" },
+  ];
+  return (
+    <div className="mb-4">
+      <p id="import-kind" className="mb-1.5 text-sm font-medium text-ink">
+        What's in your file?
+      </p>
+      <div role="group" aria-labelledby="import-kind" className="inline-flex gap-1 rounded-xl border border-line bg-white p-1">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={props.value === o.value}
+            onClick={() => props.onChange(o.value)}
+            className={cn(
+              "min-h-10 rounded-lg px-5 text-sm font-medium transition-colors",
+              props.value === o.value ? "bg-lagoon text-white" : "text-ink-muted hover:bg-sand hover:text-ink",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -52,20 +106,24 @@ export function SpreadsheetsPage() {
  * Downloads
  * ------------------------------------------------------------------- */
 
+type DownloadKind = "everything" | "template" | "locations";
+
 function Downloads() {
   const { currentSite } = useAuth();
   const inv = useInventory();
   const toast = useToast();
-  const [busy, setBusy] = useState<"everything" | "template" | null>(null);
+  const [busy, setBusy] = useState<DownloadKind | null>(null);
 
-  async function download(kind: "everything" | "template") {
+  async function download(kind: DownloadKind) {
     if (!currentSite) return;
     setBusy(kind);
     try {
       const file =
         kind === "everything"
           ? await buildInventoryExport(currentSite)
-          : await buildImportTemplate(currentSite, inv.locations, inv.categories);
+          : kind === "template"
+            ? await buildImportTemplate(currentSite, inv.locations, inv.categories)
+            : await buildLocationTemplate(currentSite, inv.locations);
       downloadFile(file.bytes, file.fileName);
     } catch (e) {
       toast(friendlyError(e), "error");
@@ -79,7 +137,7 @@ function Downloads() {
       <h2 id="downloads-heading" className="mb-4 font-display text-2xl font-semibold text-ink">
         Download
       </h2>
-      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
         <DownloadCard
           title="Everything"
           text="Every item, where it's kept and how many, plus a sheet of totals. Opens in Excel, Numbers or Google Sheets."
@@ -89,12 +147,20 @@ function Downloads() {
           onClick={() => download("everything")}
         />
         <DownloadCard
-          title="Import template"
+          title="Item import template"
           text="A blank sheet with the right columns, how to fill it in, and your location and category names to copy from."
           button="Download the template"
           busy={busy === "template"}
           disabled={busy !== null || !currentSite || inv.isPending}
           onClick={() => download("template")}
+        />
+        <DownloadCard
+          title="Locations template"
+          text="Your locations now, one level per column. Add rows for new ones, then import the file."
+          button="Download the locations"
+          busy={busy === "locations"}
+          disabled={busy !== null || !currentSite || inv.isPending}
+          onClick={() => download("locations")}
         />
       </div>
     </section>
@@ -133,9 +199,8 @@ function DownloadCard(props: {
  * Import: choose a file
  * ------------------------------------------------------------------- */
 
-type LoadedFile = { name: string; sheets: Sheet[]; loadedAt: number };
-
-function Importer() {
+function Importer({ kind }: { kind: ImportKind }) {
+  const { isAdmin } = useAuth();
   const [file, setFile] = useState<LoadedFile | null>(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -159,40 +224,62 @@ function Importer() {
     }
   }
 
+  const reviewProps = {
+    file: file!,
+    onChooseAnother: () => inputRef.current?.click(),
+    onReset: () => {
+      setFile(null);
+      setError(null);
+    },
+  };
+
   return (
-    <section aria-labelledby="import-heading">
-      <h2 id="import-heading" className="mb-4 scroll-mt-24 font-display text-2xl font-semibold text-ink">
-        Import items
-      </h2>
+    <>
       {error && (
         <p role="alert" className="mb-4 max-w-3xl rounded-xl bg-out-tint px-4 py-3 text-sm text-out">
           {error}
         </p>
       )}
       {file ? (
-        <ImportReview
-          key={file.loadedAt}
-          file={file}
-          onChooseAnother={() => inputRef.current?.click()}
-          onReset={() => {
-            setFile(null);
-            setError(null);
-          }}
-        />
+        kind === "items" ? (
+          <ImportReview key={file.loadedAt} {...reviewProps} />
+        ) : (
+          <LocationImportReview key={file.loadedAt} {...reviewProps} />
+        )
       ) : (
         <Card className="max-w-3xl">
-          <ol className="flex flex-col gap-3 text-sm leading-relaxed text-ink">
-            <Step n={1}>Download the template above and open it in Excel, Numbers or Google Sheets.</Step>
-            <Step n={2}>
-              Fill in one row for each item in each place. Only the item name is required; everything else can be added
-              later.
-            </Step>
-            <Step n={3}>Save it as an Excel file (.xlsx) or CSV and choose it here.</Step>
-          </ol>
-          <p className="mt-4 text-sm leading-relaxed text-ink-muted">
-            Nothing is saved until you've checked what will be added. Items already in the app are never changed, and
-            importing the same file twice never adds anything twice.
-          </p>
+          {kind === "items" ? (
+            <>
+              <ol className="flex flex-col gap-3 text-sm leading-relaxed text-ink">
+                <Step n={1}>Download the item import template above and open it in Excel, Numbers or Google Sheets.</Step>
+                <Step n={2}>
+                  Fill in one row for each item in each place. Only the item name is required; everything else can be added
+                  later.
+                </Step>
+                <Step n={3}>Save it as an Excel file (.xlsx) or CSV and choose it here.</Step>
+              </ol>
+              <p className="mt-4 text-sm leading-relaxed text-ink-muted">
+                Nothing is saved until you've checked what will be added. Items already in the app are never changed, and
+                importing the same file twice never adds anything twice.
+              </p>
+            </>
+          ) : (
+            <>
+              <ol className="flex flex-col gap-3 text-sm leading-relaxed text-ink">
+                <Step n={1}>Download the locations template above. It lists your locations now, one level per column.</Step>
+                <Step n={2}>
+                  Add a row for each new location, like Clubhouse, Men's locker room, Towel closet. Anything missing along the
+                  way is added too, so you can add a whole tree at once.
+                </Step>
+                <Step n={3}>Save it as an Excel file (.xlsx) or CSV and choose it here.</Step>
+              </ol>
+              <p className="mt-4 text-sm leading-relaxed text-ink-muted">
+                Nothing is saved until you've checked what will be added. Locations already in the app are never renamed,
+                moved or removed{isAdmin ? "" : " (ask an admin for that)"}, and importing the same file twice never adds
+                anything twice.
+              </p>
+            </>
+          )}
           <div className="mt-5">
             <label htmlFor={inputId} className={buttonClasses("primary", "md", "cursor-pointer")}>
               <Upload aria-hidden className="size-4" />
@@ -212,23 +299,12 @@ function Importer() {
         disabled={reading}
         onChange={(e) => choose(e.target.files?.[0])}
       />
-    </section>
-  );
-}
-
-function Step({ n, children }: { n: number; children: ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-lagoon-tint text-xs font-semibold text-lagoon">
-        {n}
-      </span>
-      <span>{children}</span>
-    </li>
+    </>
   );
 }
 
 /* ---------------------------------------------------------------------
- * Import: check, then save
+ * Item import: check, then save
  * ------------------------------------------------------------------- */
 
 /** The sheet to start on: the template's, else the first with recognisable column names, else the first with anything. */
@@ -240,23 +316,7 @@ function defaultSheet(sheets: Sheet[]): number {
   return Math.max(0, sheets.findIndex((s) => s.rows.length > 0));
 }
 
-/** How many columns the sheet uses. */
-const sheetWidth = (sheet: Sheet) => sheet.rows.slice(0, 1000).reduce((w, r) => Math.max(w, r.length), 0);
-
-function initialColumns(sheet: Sheet): (FieldKey | null)[] {
-  const header = findHeaderRow(sheet.rows);
-  const width = sheetWidth(sheet);
-  if (header < 0) return Array<FieldKey | null>(width).fill(null);
-  const row = sheet.rows[header];
-  return matchColumns(Array.from({ length: width }, (_, i) => row[i] ?? ""));
-}
-
-/** 0 → A, 25 → Z, 26 → AA */
-function columnLetter(index: number): string {
-  let s = "";
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
-  return s;
-}
+const itemColumns = (sheet: Sheet) => initialColumns<FieldKey>(sheet, findHeaderRow(sheet.rows), matchColumns);
 
 type Outcome = { items: number; places: number; vendors: number; error: string | null };
 const EMPTY_CHOICES: Choices = { locations: {}, categories: {} };
@@ -271,14 +331,14 @@ function ImportReview(props: { file: LoadedFile; onChooseAnother: () => void; on
   const [sheetIndex, setSheetIndex] = useState(() => defaultSheet(sheets));
   const sheet = sheets[sheetIndex];
   const headerRow = useMemo(() => findHeaderRow(sheet.rows), [sheet]);
-  const [columns, setColumns] = useState(() => initialColumns(sheet));
+  const [columns, setColumns] = useState(() => itemColumns(sheet));
   const [picked, setPicked] = useState<Choices>(EMPTY_CHOICES);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   function changeSheet(index: number) {
     setSheetIndex(index);
-    setColumns(initialColumns(sheets[index]));
+    setColumns(itemColumns(sheets[index]));
     setPicked(EMPTY_CHOICES);
   }
 
@@ -350,67 +410,20 @@ function ImportReview(props: { file: LoadedFile; onChooseAnother: () => void; on
   }
 
   const fileCard = (
-    <Card>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-lagoon-tint text-lagoon">
-          <FileSpreadsheet aria-hidden className="size-5" strokeWidth={1.75} />
-        </span>
-        {/* basis-40: on a phone the button wraps to its own line rather than squeezing the file name. */}
-        <span className="min-w-0 flex-1 basis-40">
-          <span className="block truncate font-medium text-ink">{props.file.name}</span>
-          <span className="block text-sm text-ink-muted">
-            {sheets.length === 1 ? "1 sheet" : `${sheets.length} sheets`}
-          </span>
-        </span>
-        {!progress && (
-          <button type="button" onClick={props.onChooseAnother} className={buttonClasses("secondary", "md")}>
-            Choose a different file
-          </button>
-        )}
-      </div>
-      {sheets.length > 1 && !progress && !outcome && (
-        <div className="mt-4 max-w-md">
-          <label htmlFor="import-sheet" className="mb-1.5 block text-sm font-medium text-ink">
-            Sheet to import
-          </label>
-          <select
-            id="import-sheet"
-            value={sheetIndex}
-            onChange={(e) => changeSheet(Number(e.target.value))}
-            className={inputClasses}
-          >
-            {sheets.map((s, i) => (
-              <option key={i} value={i}>
-                {s.name} ({s.rows.length === 1 ? "1 row" : `${s.rows.length.toLocaleString()} rows`})
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-    </Card>
+    <FileCard
+      file={props.file}
+      sheetIndex={sheetIndex}
+      onSheet={changeSheet}
+      canChange={!progress && !outcome}
+      onChooseAnother={props.onChooseAnother}
+    />
   );
 
   if (progress) {
-    const percent = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
     return (
       <div className="flex max-w-3xl flex-col gap-4">
         {fileCard}
-        <Card>
-          <p className="font-medium text-ink">
-            Adding items… {progress.done.toLocaleString()} of {progress.total.toLocaleString()}
-          </p>
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            aria-label="Import progress"
-            className="mt-3 h-2 overflow-hidden rounded-full bg-sand-deep"
-          >
-            <div className="h-full rounded-full bg-lagoon transition-[width]" style={{ width: `${percent}%` }} />
-          </div>
-          <p className="mt-3 text-sm text-ink-muted">Keep this page open until it finishes.</p>
-        </Card>
+        <ProgressCard label="Adding items…" done={progress.done} total={progress.total} />
       </div>
     );
   }
@@ -433,15 +446,19 @@ function ImportReview(props: { file: LoadedFile; onChooseAnother: () => void; on
     <div className="flex max-w-3xl flex-col gap-4">
       {fileCard}
       <ColumnsCard
+        key={sheetIndex}
         sheet={sheet}
         headerRow={headerRow}
         columns={columns}
+        fields={FIELDS}
+        rowNoun="an item"
+        startOpen={!columns.includes("name")}
         onChange={changeColumn}
-        key={sheetIndex}
       />
       {!hasNames ? (
-        <Notice tone="warning" title="Which column has the item names?">
-          Under Columns, pick “Item name” for the column that has them. It's the one thing every row needs.
+        <Notice title="Which column has the item names?">
+          Under Columns, pick “Item name” for the column that has them. It's the one thing every row needs. (If this is a
+          list of locations, choose Locations above.)
         </Notice>
       ) : !result ? (
         <p className="text-sm text-ink-muted">Checking the file…</p>
@@ -470,84 +487,9 @@ function importError(e: unknown): string {
   return friendlyError(e);
 }
 
-/* ---------- Columns ---------- */
-
-function ColumnsCard(props: {
-  sheet: Sheet;
-  headerRow: number;
-  columns: (FieldKey | null)[];
-  onChange: (index: number, field: FieldKey | null) => void;
-}) {
-  const { sheet, headerRow, columns } = props;
-  const matched = columns.filter(Boolean).length;
-  // Open straight away when something needs a decision; otherwise tucked away.
-  const [open] = useState(() => !columns.includes("name") || headerRow < 0);
-
-  const shown = columns
-    .map((field, index) => {
-      const header = headerRow >= 0 ? clean(sheet.rows[headerRow][index]) : "";
-      let sample = "";
-      for (let r = headerRow + 1; r < Math.min(sheet.rows.length, headerRow + 200) && !sample; r++) {
-        sample = clean(sheet.rows[r]?.[index]);
-      }
-      return { index, field, header, sample };
-    })
-    .filter((c) => c.header || c.sample || c.field);
-
-  return (
-    <details open={open} className="group rounded-2xl border border-line bg-white">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-4 hover:bg-sand sm:px-6">
-        <span>
-          <span className="block font-medium text-ink">Columns</span>
-          <span className="block text-sm text-ink-muted">
-            {matched === 0
-              ? "None recognised yet. Match them below."
-              : `${matched} of ${shown.length} matched${headerRow > 0 ? `, headings on row ${headerRow + 1}` : ""}. Check or change.`}
-          </span>
-        </span>
-        <span className="text-sm font-medium text-lagoon group-open:hidden">Show</span>
-        <span className="hidden text-sm font-medium text-lagoon group-open:inline">Hide</span>
-      </summary>
-      <div className="border-t border-line px-5 pb-5 pt-4 sm:px-6">
-        <p className="mb-4 text-sm leading-relaxed text-ink-muted">
-          {headerRow < 0
-            ? "No column headings were recognised, so every row is read as an item. Say what each column holds."
-            : "What each column in your file holds. Columns set to “Don't import” are ignored."}
-        </p>
-        <ul className="flex flex-col gap-3">
-          {shown.map((c) => (
-            <li key={c.index} className="grid gap-1.5 sm:grid-cols-[1fr_minmax(0,16rem)] sm:items-center sm:gap-4">
-              <label htmlFor={`import-col-${c.index}`} className="min-w-0">
-                <span className="block truncate text-sm font-medium text-ink">
-                  {c.header || `Column ${columnLetter(c.index)}`}
-                </span>
-                {c.sample && <span className="block truncate text-sm text-ink-muted">e.g. {c.sample}</span>}
-              </label>
-              <select
-                id={`import-col-${c.index}`}
-                value={c.field ?? ""}
-                onChange={(e) => props.onChange(c.index, (e.target.value || null) as FieldKey | null)}
-                className={cn(inputClasses, !c.field && "text-ink-muted")}
-              >
-                <option value="">Don't import</option>
-                {FIELDS.map((f) => (
-                  <option key={f.key} value={f.key}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </details>
-  );
-}
-
 /* ---------- What will happen ---------- */
 
 const PREVIEW_LIMIT = 25;
-const NOTE_LIMIT = 30;
 
 function PlanReview(props: {
   plan: ImportPlan;
@@ -573,8 +515,8 @@ function PlanReview(props: {
           <Heading icon="warning">Check these locations</Heading>
           <p className="mt-1 text-sm leading-relaxed text-ink-muted">
             They aren't in the app exactly as written. Where there's one clear match we've picked it, so check it's
-            right. Where there isn't, pick one, or those rows are skipped. Imports never create locations
-            {isAdmin ? " (add new ones under Manage › Locations, then import again)" : ""}.
+            right. Where there isn't, pick one, or those rows are skipped. Item imports never add locations: to add new
+            ones, choose Locations above and import them first, then import this file again.
           </p>
           <ul className="mt-4 flex flex-col gap-4">
             {plan.unmatchedLocations.map((u) => (
@@ -727,90 +669,6 @@ function PlanReview(props: {
   );
 }
 
-function ChoiceRow(props: {
-  id: string;
-  text: string;
-  rows: number[];
-  value: string;
-  emptyLabel: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) {
-  const rows = props.rows.length > 6 ? `${props.rows.slice(0, 6).join(", ")}…` : props.rows.join(", ");
-  return (
-    <li className="grid gap-1.5">
-      <label htmlFor={props.id} className="text-sm">
-        <span className="font-medium text-ink">“{props.text}”</span>{" "}
-        <span className="text-ink-muted">
-          {props.rows.length === 1 ? "row" : "rows"} {rows}
-        </span>
-      </label>
-      <select
-        id={props.id}
-        value={props.value}
-        onChange={(e) => props.onChange(e.target.value)}
-        className={cn(inputClasses, !props.value && "text-ink-muted")}
-      >
-        <option value="">{props.emptyLabel}</option>
-        {props.options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </li>
-  );
-}
-
-function NoteList({ notes }: { notes: RowNote[] }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? notes : notes.slice(0, NOTE_LIMIT);
-  return (
-    <>
-      <ul className="mt-3 flex flex-col gap-1.5 text-sm">
-        {shown.map((n, i) => (
-          <li key={i} className="flex gap-3">
-            <span className="tabular w-16 shrink-0 text-ink-muted">Row {n.row}</span>
-            <span className="text-ink">{n.message}</span>
-          </li>
-        ))}
-      </ul>
-      {notes.length > NOTE_LIMIT && !all && (
-        <button type="button" onClick={() => setAll(true)} className="mt-2 text-sm font-medium text-lagoon hover:underline">
-          Show all {notes.length.toLocaleString()}
-        </button>
-      )}
-    </>
-  );
-}
-
-function Heading(props: { icon: "ok" | "warning" | "problem" | "info"; children: ReactNode }) {
-  const icon = {
-    ok: <CircleCheck aria-hidden className="size-5 text-ok" />,
-    warning: <TriangleAlert aria-hidden className="size-5 text-low-icon" />,
-    problem: <CircleX aria-hidden className="size-5 text-out" />,
-    info: <CircleCheck aria-hidden className="size-5 text-ink-muted" />,
-  }[props.icon];
-  return (
-    <h3 className="flex items-center gap-2 font-medium text-ink">
-      {icon}
-      {props.children}
-    </h3>
-  );
-}
-
-function Notice(props: { tone: "warning"; title: string; children: ReactNode }) {
-  return (
-    <div role="status" className="rounded-2xl border border-low/30 bg-low-tint px-5 py-4">
-      <p className="flex items-center gap-2 font-medium text-ink">
-        <TriangleAlert aria-hidden className="size-5 text-low-icon" />
-        {props.title}
-      </p>
-      <p className="mt-1 text-sm leading-relaxed text-ink">{props.children}</p>
-    </div>
-  );
-}
-
 /* ---------- Finished ---------- */
 
 function ImportOutcome(props: { outcome: Outcome; leftOut: number; onBack: () => void; onReset: () => void }) {
@@ -824,29 +682,13 @@ function ImportOutcome(props: { outcome: Outcome; leftOut: number; onBack: () =>
 
   if (error) {
     return (
-      <Card>
-        <Heading icon="problem">The import stopped</Heading>
-        <p role="alert" className="mt-3 rounded-xl bg-out-tint px-4 py-3 text-sm text-out">
-          {error}
-        </p>
-        <p className="mt-3 text-sm leading-relaxed text-ink">
-          Saved before it stopped: {saved}. Nothing from the step that failed was saved.
-        </p>
-        <p className="mt-1 text-sm leading-relaxed text-ink-muted">
-          {ITEM_PROBLEM.test(error)
-            ? "Fix that item in your file and choose it again."
-            : "When that's sorted, go back to the check and import again."}{" "}
-          Everything already added is skipped, so nothing is doubled.
-        </p>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <button type="button" onClick={props.onBack} className={buttonClasses("secondary", "md")}>
-            Back to the check
-          </button>
-          <button type="button" onClick={props.onReset} className={buttonClasses("secondary", "md")}>
-            Start over
-          </button>
-        </div>
-      </Card>
+      <StoppedCard
+        error={error}
+        saved={saved}
+        fixHint={ITEM_PROBLEM.test(error) ? "Fix that item in your file and choose it again." : "When that's sorted, go back to the check and import again."}
+        onBack={props.onBack}
+        onReset={props.onReset}
+      />
     );
   }
 

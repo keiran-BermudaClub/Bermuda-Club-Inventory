@@ -557,6 +557,78 @@ await expectError(
 await expectError(() => importAs(null, site.id, [newEntry("Anon item")]), "permission denied", "anonymous visitors cannot import");
 
 // ---------------------------------------------------------------------
+console.log("\nLocation import");
+const importLocs = async (user, siteId, entries) => {
+  const row = await as(user, () => one(`select public.import_locations($1, $2::jsonb) as r`, [siteId, JSON.stringify(entries)]));
+  return typeof row.r === "string" ? JSON.parse(row.r) : row.r;
+};
+const locAt = (path) =>
+  one(
+    `select id, name, description, sort_order, created_by, depth from public.locations where site_id = $1 and full_path = $2 and not is_archived`,
+    [site.id, path],
+  );
+const topOrderBefore = Number((await one(`select max(sort_order) as m from public.locations where site_id = $1 and parent_id is null`, [site.id])).m);
+const treeResult = await importLocs(MANAGER, site.id, [
+  { under: null, names: ["Pool house"], description: "By the big pool" },
+  { under: null, names: ["Pool house", "Towel cupboard"], description: null },
+  { under: gym.id, names: ["Back wall", "Top shelf"], description: "Spare weights" },
+]);
+check(treeResult.created === 4, "managers can add a whole branch, including the levels in between", JSON.stringify(treeResult));
+const poolHouse = await locAt("Pool house");
+const gymTopShelf = await locAt("Gym › Back wall › Top shelf");
+check(poolHouse?.description === "By the big pool" && poolHouse.created_by === MANAGER, "a new location keeps its description and who added it");
+check(Boolean(await locAt("Pool house › Towel cupboard")) && gymTopShelf?.depth === 3, "each path is built under the right parent");
+check(
+  gymTopShelf?.description === "Spare weights" && (await locAt("Gym › Back wall"))?.description === null,
+  "only the location a row names gets its description",
+);
+check(poolHouse.sort_order > topOrderBefore, "new locations go after the ones already there");
+
+const locsAgain = await importLocs(MANAGER, site.id, [
+  { under: null, names: ["pool  HOUSE "], description: "Changed?" },
+  { under: null, names: ["Pool house", "towel cupboard"], description: null },
+  { under: gym.id, names: ["Back Wall", "Top shelf"], description: null },
+]);
+check(
+  locsAgain.created === 0 && (await locAt("Pool house")).description === "By the big pool",
+  "importing again adds nothing and changes nothing (capitals and spaces don't matter)",
+  JSON.stringify(locsAgain),
+);
+
+const deepest = await one(`select id from public.locations where site_id = $1 and depth = 6 and not is_archived limit 1`, [site.id]);
+await expectError(
+  () => importLocs(MANAGER, site.id, [{ under: null, names: ["Should not stay"] }, { under: deepest.id, names: ["Level 7"] }]),
+  "Couldn't add .*Level 7.*at most 6 levels",
+  "a 7th level is refused, naming the location",
+);
+check(!(await locAt("Should not stay")), "a step that fails saves nothing at all");
+await expectError(
+  () => importLocs(MANAGER, site.id, [{ under: otherClubLoc.id, names: ["Sneaky"] }]),
+  "isn't at this club",
+  "a location from another club is refused",
+);
+await expectError(() => importLocs(MANAGER, site.id, [{ under: null, names: ["  "] }]), "needs a name", "a blank name is refused");
+await expectError(
+  () => importLocs(MANAGER, site.id, Array.from({ length: 501 }, (_, i) => ({ under: null, names: [`Bulk ${i}`] }))),
+  "at most 500",
+  "one step holds at most 500 locations",
+);
+await expectError(() => importLocs(STAFF, site.id, [{ under: null, names: ["Staff shed"] }]), "only managers", "staff cannot import locations");
+await expectError(() => importLocs(MANAGER, site2.id, [{ under: null, names: ["Elsewhere"] }]), "do not manage", "managers cannot import into a club they don't manage");
+await expectError(() => importLocs(null, site.id, [{ under: null, names: ["Anon shed"] }]), "permission denied", "anonymous visitors cannot import locations");
+await as(MANAGER, () =>
+  expectError(
+    () => db.query(`insert into public.locations (site_id, name) values ($1, 'Manager closet')`, [site.id]),
+    "row-level security",
+    "managers still can't add locations any other way",
+  ),
+);
+await as(MANAGER, () => db.query(`update public.locations set name = 'Renamed' where id = $1`, [poolHouse.id]));
+check((await one(`select name from public.locations where id = $1`, [poolHouse.id])).name === "Pool house", "or rename them");
+const adminLocs = await importLocs(ADMIN, site2.id, [{ under: null, names: ["Storage room", "Bin 1"] }]);
+check(adminLocs.created === 1, "admins can import at any club (Storage room was already there, so only Bin 1 is new)", JSON.stringify(adminLocs));
+
+// ---------------------------------------------------------------------
 console.log("\nPeople and temporary passwords");
 // Statements run outside as() play the part of the people Edge Function
 // (server key, no signed-in user) or Supabase's own sign-in service.

@@ -2,7 +2,7 @@
 
 # Bermuda Club Inventory: Project Plan & Architecture
 
-**Status:** Phase 0 and Phase 1 complete · Phase 2 next · updated December 8, 2026
+**Status:** Phase 0 and Phase 1 complete · Phase 2 in progress (2A done) · updated December 9, 2026
 **Purpose:** The reference document for the build. Every phase is built against this plan. When a decision changes, update this file.
 
 ---
@@ -23,7 +23,7 @@
 | Dec 7, 2026 | **Search runs on the phone, not in the database.** | The app already loads the club's item list, so searching it on the device gives results instantly as you type and keeps working on patchy Wi-Fi. It forgives typos, plurals and nicknames, and understands places ("balls sim 2"). Comfortable up to a few thousand items; past that, it moves into the database (the indexes for that already exist). Tested with `npm run test:search`. |
 | Dec 7, 2026 | **QR labels point to a short code (`/l/VXH6T6`), not the location's name.** | Short codes make simpler QR patterns that scan from further away, and a label keeps working if the location is renamed or moved. Every location already has its code; printing labels comes in Phase 4. |
 | Dec 8, 2026 | **Spreadsheets are real Excel files (.xlsx), read and written by the app itself.** | No outside spreadsheet library: the well-known free one is outdated with unfixed security issues, and adding packages is a supply-chain risk. An .xlsx is a zip of small text files, which browsers can unzip and zip. CSV is accepted too. Tested with `npm run test:spreadsheets`. |
-| Dec 8, 2026 | **Imports never change items already in the app.** | An import only adds new items and places existing items in new locations. Places an item is already in are skipped, so a later count is never overwritten and importing the same file twice adds nothing. Imports never create locations or categories (admins add those first); unknown names are matched to the closest one for the person to confirm. |
+| Dec 8, 2026 | **Imports never change items already in the app.** | An import only adds new items and places existing items in new locations. Places an item is already in are skipped, so a later count is never overwritten and importing the same file twice adds nothing. Item imports never create locations or categories (locations come from the location import, categories from an admin); unknown names are matched to the closest one for the person to confirm. |
 | Dec 8, 2026 | **Imports are saved inside the database, 100 items at a time.** | Each batch is saved completely or not at all (`import_items`), so a dropped connection can't leave half an item behind. Every starting count is written to the history as "Imported from a spreadsheet". |
 | Dec 8, 2026 | **The Manage tab opens on a dashboard.** | Headline numbers (items, running low, out of stock, stock value for managers), what needs attention, recent changes, and items by area and category. Each number links to the matching filtered list. |
 | Dec 8, 2026 | **Staff sign in with email + password, like managers.** | Replaces the planned username + PIN. An admin adds each person on the People page with a temporary password; the person chooses their own at first sign-in. A forgotten password is reset by an admin to a new temporary one, so no emails need to be sent. |
@@ -33,6 +33,9 @@
 | Dec 8, 2026 | **Problem-report photos are private.** | Stored in their own bucket; only managers and the person who reported can see them. |
 | Dec 8, 2026 | **Phase 2 alerts stay in the app.** | Open problems show on the dashboard and as a badge on the Manage tab. Email alerts arrive with the Phase 3 digest. |
 | Dec 8, 2026 | **The installable app doesn't work offline (yet).** | Adding it to the home screen gives the Bermuda icon, opens full-screen and loads faster; updates still arrive automatically. Working without signal stays in Phase 4. |
+| Dec 9, 2026 | **People with stock history are switched off, never removed.** | Switching off stops them signing in and keeps everything they recorded. *Remove* only appears for accounts added by mistake that never recorded anything. Temporary passwords are easy word passwords (Coral-Pelican-Sorbet-47), shown once to the admin to pass on. |
+| Dec 9, 2026 | **With one club, everyone who isn't an admin works there.** | New accounts are linked to the club automatically, even ones made outside the People page. Use the People page to add people: Supabase's own "Add user" screen skips their name and the "choose your password" step. Someone with no club sees a clear message instead of an empty app. |
+| Dec 9, 2026 | **Managers can add locations by spreadsheet, but not change them.** | Managers (at their own clubs) and admins can import locations, including whole trees: Level 1–6 columns or a whole path like *Clubhouse > Closet 1*, with anything missing along the way added. Locations already in the app are never renamed, moved, re-described or archived by an import, and importing twice adds nothing. Renaming, moving and archiving stay admin-only in Manage › Locations. The database function `import_locations` is the only way a manager can add a location. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -52,12 +55,14 @@ Staff can't use anything until they can sign in, so people come first. 2B–2E a
 
 | Step | What you get | Status |
 |------|--------------|--------|
-| **2A. People & staff sign-in** | People page for admins: add a person (name, email, role, club, temporary password), change role or club, reset a password, switch an account off (history is kept). First sign-in asks for a new password. | Next |
-| **2B. Staff home & installable app** | Phone-first home: search, *Report a problem*, *My recent activity*. "Add to Home Screen" with the Bermuda icon, plus a short how-to. | |
+| **2A. People & staff sign-in** | People page for admins: add a person (name, email, role, club, temporary password), change role or club, reset a password, switch an account off (history is kept). First sign-in asks for a new password. | Done (Dec 9) |
+| **2B. Staff home & installable app** | Phone-first home: search, *Report a problem*, *My recent activity*. "Add to Home Screen" with the Bermuda icon, plus a short how-to. | Next |
 | **2C. Faster stock changes + Undo** | Quick *Take 1* / *Count* buttons on item and location pages; **Count this shelf** (count everything on a shelf in one screen); Undo for about 10 seconds after each change. | |
 | **2D. Problem reports** | Report missing / damaged / misplaced / running out, with an optional photo, from an item, a location or home. Manager queue (open → in progress → resolved); staff see the status of their own reports and what's already reported for an item. | |
 | **2E. Full history** | History for each item, location and person; filter by date, person and type of change; download as a spreadsheet. Staff see their own changes, managers see everyone's. | |
 | **2F. Equipment details** | For equipment tracked one by one: asset tag (BC-0042), serial number, model, condition, status, warranty, purchase details and a maintenance log with next-due dates. | |
+
+Added along the way: **Location import** (Dec 9). On Manage › Spreadsheets, choose *Locations* to add many locations or whole trees from a spreadsheet. The *Locations template* download lists the club's locations now, one level per column, ready to add to.
 
 ---
 

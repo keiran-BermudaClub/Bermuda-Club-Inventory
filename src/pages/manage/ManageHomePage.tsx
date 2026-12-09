@@ -70,7 +70,7 @@ type Tile = {
 
 const TILES: Tile[] = [
   { label: "Items", hint: "Everything you track, with photos and quantities", icon: Package, to: "/manage/items" },
-  { label: "Spreadsheets", hint: "Add many items at once from Excel, or download everything", icon: Sheet, to: "/manage/spreadsheets" },
+  { label: "Spreadsheets", hint: "Add many items or locations from Excel, or download everything", icon: Sheet, to: "/manage/spreadsheets" },
   { label: "Locations", hint: "Rooms, closets and shelves, up to 6 levels deep", icon: MapPin, to: "/manage/locations", adminOnly: true },
   { label: "Categories", hint: "How items are grouped, like Cleaning or Retail", icon: LayoutGrid, to: "/manage/categories", adminOnly: true },
   { label: "Vendors", hint: "Where you buy from, with contacts and account numbers", icon: Truck, to: "/manage/vendors" },

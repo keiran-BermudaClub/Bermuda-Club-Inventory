@@ -1,4 +1,5 @@
 import { FIELD_BY_KEY, FIELDS, type FieldKey } from "./importItems";
+import { LOCATION_FIELD_BY_KEY, LOCATION_FIELDS, MAX_DEPTH, type LocationFieldKey } from "./importLocations";
 import { ITEM_TYPE_LABELS } from "./items";
 import type { LocationNode } from "./locations";
 import { buildXlsx, type WriteColumn, type WriteSheet } from "./spreadsheet";
@@ -164,4 +165,53 @@ export async function buildImportTemplate(
     },
   ];
   return { bytes: await buildXlsx(sheets), fileName: `${slug(site.name)}-import-template.xlsx` };
+}
+
+/* ---------------------------------------------------------------------
+ * The locations template
+ * ------------------------------------------------------------------- */
+
+export const LOCATION_TEMPLATE_SHEET = "Locations";
+
+/**
+ * Every location at the club, one row each in Level columns, ready to add
+ * rows to. Rows for locations already in the app are skipped when imported,
+ * so the file can be imported as it is after adding to it.
+ */
+export async function buildLocationTemplate(
+  site: { name: string },
+  locations: { full_path: string; description: string | null }[],
+): Promise<{ bytes: Uint8Array; fileName: string }> {
+  const levelKeys = LOCATION_FIELDS.filter((f) => f.key.startsWith("level")).map((f) => f.key);
+  const columnFor = (key: LocationFieldKey): WriteColumn => {
+    const f = LOCATION_FIELD_BY_KEY[key];
+    return { header: f.label, width: f.width };
+  };
+  const tips: string[][] = [
+    ["Tip", "One row for each location. The rows already here are your locations now: keep them or delete them, either way they're left as they are."],
+    ["Tip", "Add new rows anywhere. Anything missing along a path is added too: a row for Pool house › Towel cupboard adds Pool house if it isn't there yet."],
+    ["Tip", "Leave the levels on the left blank to repeat the row above, so you can write a tree outline-style, one level per row."],
+    ["Tip", `Locations can be ${MAX_DEPTH} levels deep at most. Names can't include “>”.`],
+    ["Tip", "Importing never renames, moves or removes anything, and importing the same file twice adds nothing twice."],
+  ];
+  const sheets: WriteSheet[] = [
+    {
+      name: LOCATION_TEMPLATE_SHEET,
+      columns: [...levelKeys.map(columnFor), columnFor("description")],
+      rows: locations.map((l) => {
+        const names = l.full_path.split(" › ");
+        return [...levelKeys.map((_, i) => names[i] ?? null), l.description];
+      }),
+    },
+    {
+      name: "How to fill this in",
+      columns: [
+        { header: "Column", width: 16 },
+        { header: "What to put", width: 70, wrap: true },
+        { header: "Example", width: 40 },
+      ],
+      rows: [...LOCATION_FIELDS.map((f) => [f.label, f.hint, f.example]), [], ...tips],
+    },
+  ];
+  return { bytes: await buildXlsx(sheets), fileName: `${slug(site.name)}-locations.xlsx` };
 }

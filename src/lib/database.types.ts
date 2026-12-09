@@ -646,6 +646,10 @@ export type Database = {
         Args: { p_items: Json; p_site_id: string }
         Returns: Json
       }
+      import_locations: {
+        Args: { p_locations: Json; p_site_id: string }
+        Returns: Json
+      }
       list_people: {
         Args: never
         Returns: {

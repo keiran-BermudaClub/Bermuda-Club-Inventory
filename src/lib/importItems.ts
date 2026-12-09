@@ -223,13 +223,16 @@ const categoryKey = (text: string) => key(text).replace(/&/g, " and ").replace(/
  * Columns
  * ------------------------------------------------------------------- */
 
+/** A column an import understands (items here; locations in importLocations.ts). */
+export type ColumnField<K extends string = string> = { key: K; label: string; headers: string[] };
+
 /** Which field each column holds, from its header ("Qty" → quantity). Each field is used once. */
-export function matchColumns(header: string[]): (FieldKey | null)[] {
-  const used = new Set<FieldKey>();
+export function matchColumnsFor<K extends string>(fields: ColumnField<K>[], header: string[]): (K | null)[] {
+  const used = new Set<K>();
   return header.map((cell) => {
     const h = headerKey(cell);
     if (!h) return null;
-    const field = FIELDS.find((f) => !used.has(f.key) && (headerKey(f.label) === h || f.headers.includes(h)));
+    const field = fields.find((f) => !used.has(f.key) && (headerKey(f.label) === h || f.headers.includes(h)));
     if (!field) return null;
     used.add(field.key);
     return field.key;
@@ -240,11 +243,11 @@ export function matchColumns(header: string[]): (FieldKey | null)[] {
  * The header row: of the first 10 rows, the one with the most recognised
  * column names. -1 when none are recognised (then every row is data).
  */
-export function findHeaderRow(rows: string[][]): number {
+export function findHeaderRowFor(fields: ColumnField[], rows: string[][]): number {
   let best = -1;
   let bestCount = 0;
   for (let i = 0; i < Math.min(rows.length, 10); i++) {
-    const count = matchColumns(rows[i]).filter(Boolean).length;
+    const count = matchColumnsFor(fields, rows[i]).filter(Boolean).length;
     if (count > bestCount) {
       best = i;
       bestCount = count;
@@ -252,6 +255,9 @@ export function findHeaderRow(rows: string[][]): number {
   }
   return best;
 }
+
+export const matchColumns = (header: string[]): (FieldKey | null)[] => matchColumnsFor(FIELDS, header);
+export const findHeaderRow = (rows: string[][]): number => findHeaderRowFor(FIELDS, rows);
 
 /* ---------------------------------------------------------------------
  * Values

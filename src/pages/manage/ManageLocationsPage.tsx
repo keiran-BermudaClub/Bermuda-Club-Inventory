@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -7,6 +8,7 @@ import {
   ArrowUp,
   ChevronRight,
   Copy,
+  FileUp,
   FolderInput,
   FolderPlus,
   MoreHorizontal,
@@ -128,6 +130,10 @@ export function ManageLocationsPage() {
           <Plus aria-hidden className="size-4" />
           Add a location
         </button>
+        <Link to="/manage/spreadsheets?import=locations" className={buttonClasses("secondary", "md")}>
+          <FileUp aria-hidden className="size-4" />
+          Import from a spreadsheet
+        </Link>
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">

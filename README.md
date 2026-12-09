@@ -56,10 +56,12 @@ src/
   pages/           one file per screen
   router.tsx       which URL shows which screen
   index.css        design tokens (colors, fonts) and base styles
-supabase/          database migrations, applied in filename order
+supabase/
+  migrations/      database changes, applied in filename order
+  functions/people server function the People page uses to add accounts and reset passwords
 scripts/test-db.mjs  database rule tests (npm run test:db)
 scripts/test-search.mjs  search tests (npm run test:search)
-scripts/test-spreadsheets.mjs  spreadsheet and import tests (npm run test:spreadsheets)
+scripts/test-spreadsheets.mjs  spreadsheet, item import and location import tests (npm run test:spreadsheets)
 ```
 
 ## Environment variables

@@ -13,6 +13,13 @@ import {
   planImport,
   planWithSuggestions,
 } from "../src/lib/importItems.ts";
+import {
+  LOCATION_FIELDS,
+  locationImportPayload,
+  matchLocationColumns,
+  NEW_TOP_LEVEL,
+  planLocationImport,
+} from "../src/lib/importLocations.ts";
 
 let passed = 0;
 let failed = 0;
@@ -374,6 +381,109 @@ same(
   [[{ location_id: "c1back", quantity: 48 }, { location_id: "desk", quantity: 6 }], "shampoo"],
   "places and existing items are sent as the database expects",
 );
+
+// ---------------------------------------------------------------------
+console.log("\nWorking out what a location import adds");
+const lctx = {
+  locations: [
+    { id: "club", name: "Clubhouse", fullPath: "Clubhouse", depth: 1 },
+    { id: "c1", name: "Closet 1", fullPath: "Clubhouse › Closet 1", depth: 2 },
+    { id: "fa", name: "Front Area", fullPath: "Front Area", depth: 1 },
+    { id: "fd", name: "Front desk", fullPath: "Front Area › Front desk", depth: 2 },
+    { id: "s1", name: "Sim 1", fullPath: "Sim 1", depth: 1 },
+    { id: "s1b", name: "Ball storage", fullPath: "Sim 1 › Ball storage", depth: 2 },
+    { id: "s2", name: "Sim 2", fullPath: "Sim 2", depth: 1 },
+    { id: "s2b", name: "Ball storage", fullPath: "Sim 2 › Ball storage", depth: 2 },
+  ],
+};
+same(
+  matchLocationColumns(LOCATION_FIELDS.map((f) => f.label)),
+  LOCATION_FIELDS.map((f) => f.key),
+  "the locations template's own headings all match",
+);
+same(matchLocationColumns(["Level1", "Location", "Notes"]), ["level1", "path", "description"], "common location headings are recognised");
+
+const LHEAD = ["Level 1", "Level 2", "Level 3", "Description"];
+const lsheet = [
+  LHEAD, //                                                    row 1
+  ["Clubhouse", "Closet 1", "Top shelf", "Spare towels"], //   row 2: new, inside a closet already in the app
+  ["", "", "Bottom shelf"], //                                 row 3: blanks on the left repeat row 2
+  ["", "Closet 2"], //                                         row 4
+  ["Pool house"], //                                           row 5: new top level
+  ["", "Towel cupboard", "", "By the door"], //                row 6
+  ["clubhouse", "closet 1"], //                                row 7: already in the app
+  ["Front desk", "Drawer"], //                                 row 8: Front desk is only further down (once)
+  ["Ball storage", "Bin"], //                                  row 9: …or in two places
+  ["Clubhouse", "", "Shelf"], //                               row 10: gap
+  ["", "Stray"], //                                            row 11: the row above has a problem
+  ["Pool house", "A > B"], //                                  row 12
+  [], //                                                       row 13
+  ["Clubhouse", "Closet 1", "Top shelf"], //                   row 14: same as row 2
+  ["", "", "", "Only a description"], //                       row 15
+  ["x".repeat(81)], //                                         row 16
+];
+const lcols = matchLocationColumns(LHEAD);
+const lplan = planLocationImport(lsheet, lcols, 0, lctx);
+const newPaths = (p) => p.locations.filter((l) => !l.existingId).map((l) => l.names.join(" › "));
+same(
+  newPaths(lplan),
+  [
+    "Clubhouse › Closet 1 › Top shelf",
+    "Clubhouse › Closet 1 › Bottom shelf",
+    "Clubhouse › Closet 2",
+    "Pool house",
+    "Pool house › Towel cupboard",
+    "Front Area › Front desk › Drawer",
+  ],
+  "new locations, parents first: outline-style rows, new top levels, and a name found further down",
+);
+same([lplan.newCount, lplan.existingCount, lplan.rowsRead], [6, 1, 14], "counts for the summary");
+same(lplan.problems.map((p) => p.row), [10, 11, 12, 15, 16], "every problem row is reported");
+const lproblem = (row) => lplan.problems.find((p) => p.row === row)?.message ?? "";
+check(/Level 2 is blank but Level 3 isn't/.test(lproblem(10)), "a gap between levels is caught", lproblem(10));
+check(/row 10 above has a problem/.test(lproblem(11)), "blanks on the left never build on a row with a problem", lproblem(11));
+check(/can't include “>”/.test(lproblem(12)), "a > inside a level is caught", lproblem(12));
+check(/No location name/.test(lproblem(15)), "a row with only a description is caught", lproblem(15));
+check(/longer than 80/.test(lproblem(16)), "a name over 80 characters is caught", lproblem(16));
+same(lplan.skipped.map((s) => s.row), [9, 14], "an unanswered choice between two places, and a repeated row, are skipped");
+same(
+  lplan.starts.map((q) => [q.key, q.suggestion, q.options.length]),
+  [["front desk", "fd", 1], ["ball storage", "", 2]],
+  "names only found further down are asked about, with the only match picked",
+);
+same(
+  locationImportPayload(lplan.locations),
+  [
+    { under: "c1", names: ["Top shelf"], description: "Spare towels" },
+    { under: "c1", names: ["Bottom shelf"], description: null },
+    { under: "club", names: ["Closet 2"], description: null },
+    { under: null, names: ["Pool house"], description: null },
+    { under: null, names: ["Pool house", "Towel cupboard"], description: "By the door" },
+    { under: "fd", names: ["Drawer"], description: null },
+  ],
+  "each new location is sent as its path below the nearest one already in the app",
+);
+const lchosen = planLocationImport(lsheet, lcols, 0, lctx, { "ball storage": "s2b", "front desk": NEW_TOP_LEVEL });
+const chosenPaths = newPaths(lchosen);
+check(
+  chosenPaths.includes("Sim 2 › Ball storage › Bin") && chosenPaths.includes("Front desk › Drawer") && !chosenPaths.includes("Front Area › Front desk › Drawer"),
+  "the person's choices are used (inside Sim 2's Ball storage; Front desk as a new top level)",
+  JSON.stringify(chosenPaths),
+);
+
+const psheet = [
+  ["Location", "Notes"],
+  ["Gym > Rack", "By the door"],
+  ["Gym >  > Rack"],
+  ["Clubhouse › Closet 1 › A › B › C › D › E"],
+  ["front area -> FRONT DESK"],
+];
+const pplan = planLocationImport(psheet, matchLocationColumns(psheet[0]), 0, lctx);
+same([newPaths(pplan), pplan.existingCount], [["Gym", "Gym › Rack"], 1], "whole paths in one column work too (and match any capitals)");
+check(/empty part/.test(pplan.problems[0]?.message ?? ""), "a path with an empty part is caught", JSON.stringify(pplan.problems));
+check(/7 levels deep/.test(pplan.problems[1]?.message ?? ""), "a path more than 6 levels deep is caught", JSON.stringify(pplan.problems));
+const orphan = planLocationImport([LHEAD, ["", "Shelf"]], lcols, 0, lctx);
+check(/no row above/.test(orphan.problems[0]?.message ?? ""), "a first row with Level 1 blank is caught", JSON.stringify(orphan.problems));
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed ? 1 : 0);
