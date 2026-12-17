@@ -1,5 +1,5 @@
 import { NavLink, Outlet, ScrollRestoration } from "react-router";
-import { LayoutDashboard, MapPin, Search, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, LayoutDashboard, MapPin, Search, type LucideIcon } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import { Avatar } from "./ui";
 import { appEnv, cn } from "../lib/cn";
@@ -10,7 +10,7 @@ type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; man
 const NAV: NavItem[] = [
   { to: "/", label: "Find", icon: Search, end: true },
   { to: "/locations", label: "Locations", icon: MapPin },
-  { to: "/low-stock", label: "Running low", icon: TriangleAlert },
+  { to: "/orders", label: "Orders", icon: ClipboardCheck },
   { to: "/manage", label: "Manage", icon: LayoutDashboard, managersOnly: true },
 ];
 

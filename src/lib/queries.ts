@@ -57,7 +57,7 @@ export function useItemList() {
         supabase!
           .from("items")
           .select(
-            "id, name, unit, item_type, photo_path, is_archived, aliases, category_id, barcode, vendor_sku, stock(quantity, location_id, location_par, last_counted_at, site_id, location:locations(is_archived)), item_site_settings(par_level, site_id)",
+            "id, name, unit, description, item_type, photo_path, is_archived, aliases, category_id, barcode, vendor_id, vendor_sku, purchase_url, order_unit, units_per_order, stock(quantity, location_id, location_par, last_counted_at, site_id, location:locations(is_archived)), item_site_settings(par_level, restock_to, on_order_guide, site_id)",
           )
           .eq("stock.site_id", siteId!)
           .eq("item_site_settings.site_id", siteId!)
@@ -74,20 +74,31 @@ export function useItemList() {
             locationPar: s.location_par,
             lastCounted: s.last_counted_at,
           }));
+        const settings = row.item_site_settings[0];
+        const number = (n: number | null | undefined) => (n == null ? null : Number(n));
         return {
           id: row.id,
           name: row.name,
           unit: row.unit,
+          description: row.description,
           itemType: row.item_type,
           photoPath: row.photo_path,
           isArchived: row.is_archived,
           aliases: row.aliases,
           categoryId: row.category_id,
           barcode: row.barcode,
+          vendorId: row.vendor_id,
           sku: row.vendor_sku,
+          purchaseUrl: row.purchase_url,
+          orderUnit: row.order_unit,
+          unitsPerOrder: row.units_per_order,
           places,
           total: places.reduce((sum, p) => sum + p.quantity, 0),
-          par: row.item_site_settings[0]?.par_level ?? null,
+          /** Shows as Low, and is due to be reordered, at this many or fewer. */
+          reorderAt: number(settings?.par_level),
+          /** "Par": an order fills back up to this many. */
+          restockTo: number(settings?.restock_to),
+          onOrderGuide: settings?.on_order_guide ?? false,
         };
       });
     },
@@ -109,6 +120,67 @@ export function useItemCosts(enabled = true) {
     },
   });
 }
+
+/** The newest weekly count at the current club, finished or not. Null if there has never been one. */
+export function useLatestCount() {
+  const { currentSite } = useAuth();
+  const siteId = currentSite?.id;
+  return useQuery({
+    queryKey: ["order-count", siteId],
+    enabled: Boolean(siteId),
+    queryFn: async () =>
+      must(
+        await supabase!
+          .from("order_counts")
+          .select("id, started_at, finished_at, person:profiles!order_counts_started_by_fkey(full_name)")
+          .eq("site_id", siteId!)
+          .order("started_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ),
+  });
+}
+
+export type LatestCount = NonNullable<ReturnType<typeof useLatestCount>["data"]>;
+
+/** Orders at the current club from the last 13 months, newest first. Managers and admins only. */
+export function useOrders() {
+  const { currentSite, isManager } = useAuth();
+  const siteId = currentSite?.id;
+  return useQuery({
+    queryKey: ["orders", siteId],
+    enabled: Boolean(siteId && isManager),
+    queryFn: async () => {
+      const since = new Date();
+      since.setMonth(since.getMonth() - 13);
+      const rows = await selectAll((from, to) =>
+        supabase!
+          .from("purchase_orders")
+          .select(
+            "id, status, ordered_at, closed_at, note, is_imported, vendor_id, vendor:vendors(name), person:profiles!purchase_orders_ordered_by_fkey(full_name), lines:purchase_order_lines(id, item_id, item_name, pack_unit, units_per_pack, quantity, pack_price, received_quantity)",
+          )
+          .eq("site_id", siteId!)
+          .gte("ordered_at", since.toISOString())
+          .order("ordered_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      );
+      return rows.map((order) => ({
+        ...order,
+        lines: order.lines
+          .map((line) => ({
+            ...line,
+            quantity: Number(line.quantity),
+            received_quantity: Number(line.received_quantity),
+            pack_price: line.pack_price === null ? null : Number(line.pack_price),
+          }))
+          .sort((a, b) => a.item_name.localeCompare(b.item_name)),
+      }));
+    },
+  });
+}
+
+export type Order = NonNullable<ReturnType<typeof useOrders>["data"]>[number];
 
 /** The latest stock changes at the current club, newest first. Managers see everyone's. */
 export function useSiteHistory(limit = 10) {

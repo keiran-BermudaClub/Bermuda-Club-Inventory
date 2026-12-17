@@ -36,7 +36,7 @@ export async function buildInventoryExport(site: { id: string; name: string }): 
       supabase!
         .from("items")
         .select(
-          "id, name, description, item_type, unit, aliases, order_unit, units_per_order, vendor_sku, purchase_url, retail_price, barcode, notes, category:categories(name, sort_order), vendor:vendors(name), item_site_settings(par_level, site_id), stock(quantity, last_counted_at, site_id, location:locations(full_path, is_archived))",
+          "id, name, description, item_type, unit, aliases, order_unit, units_per_order, vendor_sku, purchase_url, retail_price, barcode, notes, category:categories(name, sort_order), vendor:vendors(name), item_site_settings(par_level, restock_to, site_id), stock(quantity, last_counted_at, site_id, location:locations(full_path, is_archived))",
         )
         .eq("is_archived", false)
         .eq("item_site_settings.site_id", site.id)
@@ -52,7 +52,8 @@ export async function buildInventoryExport(site: { id: string; name: string }): 
   const stockRows: WriteSheet["rows"] = [];
   const totalRows: WriteSheet["rows"] = [];
   for (const item of items) {
-    const par = item.item_site_settings[0]?.par_level ?? null;
+    const reorderAt = item.item_site_settings[0]?.par_level ?? null;
+    const par = item.item_site_settings[0]?.restock_to ?? null;
     const cost = costOf.get(item.id) ?? null;
     const places = item.stock
       .filter((s) => s.location && !s.location.is_archived)
@@ -66,6 +67,7 @@ export async function buildInventoryExport(site: { id: string; name: string }): 
       ITEM_TYPE_LABELS[item.item_type],
       item.unit,
       item.aliases.join(", "),
+      reorderAt,
       par,
       item.vendor?.name,
       item.vendor_sku,
@@ -83,13 +85,14 @@ export async function buildInventoryExport(site: { id: string; name: string }): 
     else stockRows.push(details("", null, null));
 
     const total = places.reduce((sum, p) => sum + p.quantity, 0);
-    const status = places.length ? { ok: "In stock", low: "Low", out: "Out" }[getStockStatus(total, par)] : "Not placed";
+    const status = places.length ? { ok: "In stock", low: "Low", out: "Out" }[getStockStatus(total, reorderAt)] : "Not placed";
     totalRows.push([
       item.name,
       item.category?.name,
       ITEM_TYPE_LABELS[item.item_type],
       item.unit,
       places.length ? total : null,
+      reorderAt,
       par,
       status,
       places.length,
@@ -112,6 +115,7 @@ export async function buildInventoryExport(site: { id: string; name: string }): 
         column("type"),
         column("unit"),
         { header: "Total on hand", width: 13 },
+        column("reorderAt"),
         column("par"),
         { header: "Status", width: 11 },
         { header: "Places", width: 8 },

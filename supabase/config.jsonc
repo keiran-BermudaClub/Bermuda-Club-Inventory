@@ -471,6 +471,11 @@
     // Supabase checks the caller is signed in; the function then checks they're an active admin.
     "people": {
       "verify_jwt": true
+    },
+    // Finds the product behind a short a.co link, for the Amazon cart (3A). Holds no keys.
+    // It asks Supabase itself whether the caller is signed in, so the outer check is off.
+    "amazon-link": {
+      "verify_jwt": false
     }
   },
 

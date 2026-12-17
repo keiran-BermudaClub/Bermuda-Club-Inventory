@@ -29,7 +29,9 @@ type FormState = {
   description: string;
   locationId: string | null;
   quantity: string;
+  reorderAt: string;
   par: string;
+  onOrderGuide: boolean;
   vendorId: string;
   purchaseUrl: string;
   vendorSku: string;
@@ -41,12 +43,16 @@ type FormState = {
   notes: string;
 };
 
+/** This club's numbers for the item. */
+type SiteNumbers = { reorderAt: number | null; par: number | null; onOrderGuide: boolean };
+const NO_NUMBERS: SiteNumbers = { reorderAt: null, par: null, onOrderGuide: false };
+
 const numberText = (n: number | null | undefined) => (n == null ? "" : String(n));
 
 function initialState(
   item: Item | null,
   cost: number | null,
-  par: number | null,
+  numbers: SiteNumbers,
   locationId: string | null,
   startName = "",
 ): FormState {
@@ -59,7 +65,9 @@ function initialState(
     description: item?.description ?? "",
     locationId,
     quantity: "",
-    par: numberText(par),
+    reorderAt: numberText(numbers.reorderAt),
+    par: numberText(numbers.par),
+    onOrderGuide: numbers.onOrderGuide,
     vendorId: item?.vendor_id ?? "",
     purchaseUrl: item?.purchase_url ?? "",
     vendorSku: item?.vendor_sku ?? "",
@@ -96,9 +104,14 @@ export function ItemEditorPage() {
       if (!item) return null;
       const cost = must(await supabase!.from("item_costs").select("unit_cost").eq("item_id", id!).maybeSingle());
       const settings = must(
-        await supabase!.from("item_site_settings").select("par_level").eq("item_id", id!).eq("site_id", siteId!).maybeSingle(),
+        await supabase!.from("item_site_settings").select("par_level, restock_to, on_order_guide").eq("item_id", id!).eq("site_id", siteId!).maybeSingle(),
       );
-      return { item, cost: cost?.unit_cost ?? null, par: settings?.par_level ?? null };
+      const numbers: SiteNumbers = {
+        reorderAt: settings?.par_level ?? null,
+        par: settings?.restock_to ?? null,
+        onOrderGuide: settings?.on_order_guide ?? false,
+      };
+      return { item, cost: cost?.unit_cost ?? null, numbers };
     },
   });
 
@@ -108,7 +121,7 @@ export function ItemEditorPage() {
         key="new"
         item={null}
         cost={null}
-        par={null}
+        numbers={NO_NUMBERS}
         startLocationId={searchParams.get("location")}
         startName={searchParams.get("name")?.trim().slice(0, 120) ?? ""}
       />
@@ -124,7 +137,7 @@ export function ItemEditorPage() {
       </div>
     );
   }
-  return <ItemForm key={id} item={query.data.item} cost={query.data.cost} par={query.data.par} startLocationId={null} />;
+  return <ItemForm key={id} item={query.data.item} cost={query.data.cost} numbers={query.data.numbers} startLocationId={null} />;
 }
 
 function Section(props: { title: string; description?: ReactNode; children: ReactNode }) {
@@ -140,7 +153,7 @@ function Section(props: { title: string; description?: ReactNode; children: Reac
 function ItemForm(props: {
   item: Item | null;
   cost: number | null;
-  par: number | null;
+  numbers: SiteNumbers;
   startLocationId: string | null;
   startName?: string;
 }) {
@@ -155,7 +168,7 @@ function ItemForm(props: {
   const locations = useSiteLocations();
   const nameRef = useRef<HTMLInputElement>(null);
 
-  const [form, setForm] = useState<FormState>(() => initialState(item, props.cost, props.par, props.startLocationId, props.startName));
+  const [form, setForm] = useState<FormState>(() => initialState(item, props.cost, props.numbers, props.startLocationId, props.startName));
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoRemoved, setPhotoRemoved] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -172,7 +185,14 @@ function ItemForm(props: {
       const name = form.name.trim();
       if (!name) throw new Error("Give the item a name.");
       const quantity = form.locationId ? (optionalNumber(form.quantity, "How many are there now?") ?? 0) : undefined;
-      const par = optionalNumber(form.par, "Running low at");
+      const reorderAt = optionalNumber(form.reorderAt, "Reorder at");
+      const par = optionalNumber(form.par, "Par");
+      if (form.onOrderGuide && (reorderAt === undefined || par === undefined)) {
+        throw new Error("Items on the weekly order need both numbers: Reorder at and Par.");
+      }
+      if (reorderAt !== undefined && par !== undefined && par < reorderAt) {
+        throw new Error("Par can't be less than Reorder at.");
+      }
       const unitCost = optionalNumber(form.unitCost, `Cost per ${unit}`);
       const retailPrice = optionalNumber(form.retailPrice, "Retail price");
       const perOrder = optionalNumber(form.unitsPerOrder, "How many in one");
@@ -206,7 +226,9 @@ function ItemForm(props: {
             p_photo_path: photoPath ?? undefined,
             p_notes: form.notes.trim() || undefined,
             p_unit_cost: unitCost,
-            p_par_level: par,
+            p_par_level: reorderAt,
+            p_restock_to: par,
+            p_on_order_guide: form.onOrderGuide,
             p_first_location_id: isNew && form.locationId ? form.locationId : undefined,
             p_first_quantity: isNew ? quantity : undefined,
           }),
@@ -225,6 +247,7 @@ function ItemForm(props: {
         queryClient.invalidateQueries({ queryKey: ["item-stock", saved.id] }),
         queryClient.invalidateQueries({ queryKey: ["item-history", saved.id] }),
         queryClient.invalidateQueries({ queryKey: ["item-costs"] }),
+        queryClient.invalidateQueries({ queryKey: ["item-edit", saved.id] }),
         queryClient.invalidateQueries({ queryKey: ["site-history"] }),
         queryClient.invalidateQueries({ queryKey: ["vendors"] }),
       ]);
@@ -232,7 +255,7 @@ function ItemForm(props: {
         toast(`${saved.name} added. Ready for the next one.`);
         // Keep what's likely the same for the next item on this shelf.
         setForm((f) => ({
-          ...initialState(null, null, null, f.locationId),
+          ...initialState(null, null, NO_NUMBERS, f.locationId),
           categoryId: f.categoryId,
           itemType: f.itemType,
           unit: f.unit,
@@ -406,23 +429,48 @@ function ItemForm(props: {
           </Section>
         )}
 
-        <Section title="Running low" description={`For ${currentSite?.name ?? "this club"}. Reorder lists and alerts arrive in Phase 3.`}>
-          <Field
-            label="Running low at"
-            htmlFor="item-par"
-            optional
-            hint={`Shows “Low” when the total is this many ${unitLabel(unit, 2)} or fewer. Leave blank for no warning.`}
-          >
+        <Section title="Reordering" description={`For ${currentSite?.name ?? "this club"}, counted in ${unitLabel(unit, 2)}.`}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Reorder at"
+              htmlFor="item-reorder-at"
+              optional={!form.onOrderGuide}
+              hint="Time to reorder at this many or fewer. It also shows as “Low”. 0.5 means half a pack left."
+            >
+              <input
+                id="item-reorder-at"
+                value={form.reorderAt}
+                onChange={text("reorderAt")}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="e.g. 1"
+                className={cn(inputClasses, "tabular max-w-40")}
+              />
+            </Field>
+            <Field label="Par" htmlFor="item-par" optional={!form.onOrderGuide} hint="How many you want on the shelf right after restocking.">
+              <input
+                id="item-par"
+                value={form.par}
+                onChange={text("par")}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="e.g. 3"
+                className={cn(inputClasses, "tabular max-w-40")}
+              />
+            </Field>
+          </div>
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line px-3.5 py-3 has-[:checked]:border-lagoon has-[:checked]:bg-lagoon-tint">
             <input
-              id="item-par"
-              value={form.par}
-              onChange={text("par")}
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="e.g. 6"
-              className={cn(inputClasses, "tabular max-w-40")}
+              type="checkbox"
+              checked={form.onOrderGuide}
+              onChange={(e) => set("onOrderGuide", e.target.checked)}
+              className="mt-0.5 size-5 shrink-0 accent-lagoon"
             />
-          </Field>
+            <span>
+              <span className="block text-sm font-medium text-ink">On the weekly order</span>
+              <span className="mt-0.5 block text-sm text-ink-muted">Counted every week in Orders, and suggested when it's time to reorder.</span>
+            </span>
+          </label>
         </Section>
 
         <Section

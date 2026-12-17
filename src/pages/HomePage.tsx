@@ -2,13 +2,13 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { Link, useSearchParams } from "react-router";
 import {
   ChevronRight,
+  ClipboardCheck,
   MapPin,
   MessageSquareWarning,
   Plus,
   ScanLine,
   Search,
   SearchX,
-  TriangleAlert,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -34,7 +34,7 @@ type QuickAction = { label: string; hint: string; icon: LucideIcon; to?: string;
 
 const QUICK_ACTIONS: QuickAction[] = [
   { label: "Browse locations", hint: "Rooms, closets and shelves", icon: MapPin, to: "/locations" },
-  { label: "Running low", hint: "What needs restocking", icon: TriangleAlert, to: "/low-stock" },
+  { label: "Weekly order", hint: "Count the shelves, see what to buy", icon: ClipboardCheck, to: "/orders" },
   { label: "Report a problem", hint: "Missing, damaged or misplaced", icon: MessageSquareWarning, phase: 2 },
   { label: "Scan a shelf", hint: "Point your camera at a QR label", icon: ScanLine, phase: 4 },
 ];
@@ -307,7 +307,7 @@ const PLACES_SHOWN = 3;
 function ItemResult({ match, inv }: { match: ItemMatch<ItemListRow>; inv: ReturnType<typeof useInventory> }) {
   const item = match.item;
   const category = item.categoryId ? inv.categoryById.get(item.categoryId) : undefined;
-  const status = getStockStatus(item.total, item.par);
+  const status = getStockStatus(item.total, item.reorderAt);
 
   // Places named in the search first ("balls sim 2"), then in the same order as the location tree.
   const matched = new Set(match.matchedPlaces);

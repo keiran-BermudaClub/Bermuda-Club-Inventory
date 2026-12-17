@@ -23,7 +23,7 @@ export const ROLE_LABELS: Record<AppRole, { label: string; description: string }
   },
   manager: {
     label: "Manager",
-    description: "Adds and edits items, vendors and par levels; sees all activity at their clubs.",
+    description: "Adds and edits items and vendors, places the weekly order; sees all activity at their clubs.",
   },
   staff: {
     label: "Staff",

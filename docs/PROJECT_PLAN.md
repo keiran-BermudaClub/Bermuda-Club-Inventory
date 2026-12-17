@@ -2,7 +2,7 @@
 
 # Bermuda Club Inventory: Project Plan & Architecture
 
-**Status:** Phase 0 and Phase 1 complete · Phase 2 in progress (2A done) · updated December 9, 2026
+**Status:** Phase 0 and Phase 1 complete · Phase 2 in progress (2A done) · 3A Weekly order guide built · updated December 16, 2026
 **Purpose:** The reference document for the build. Every phase is built against this plan. When a decision changes, update this file.
 
 ---
@@ -36,6 +36,9 @@
 | Dec 9, 2026 | **People with stock history are switched off, never removed.** | Switching off stops them signing in and keeps everything they recorded. *Remove* only appears for accounts added by mistake that never recorded anything. Temporary passwords are easy word passwords (Coral-Pelican-Sorbet-47), shown once to the admin to pass on. |
 | Dec 9, 2026 | **With one club, everyone who isn't an admin works there.** | New accounts are linked to the club automatically, even ones made outside the People page. Use the People page to add people: Supabase's own "Add user" screen skips their name and the "choose your password" step. Someone with no club sees a clear message instead of an empty app. |
 | Dec 9, 2026 | **Managers can add locations by spreadsheet, but not change them.** | Managers (at their own clubs) and admins can import locations, including whole trees: Level 1–6 columns or a whole path like *Clubhouse > Closet 1*, with anything missing along the way added. Locations already in the app are never renamed, moved, re-described or archived by an import, and importing twice adds nothing. Renaming, moving and archiving stay admin-only in Manage › Locations. The database function `import_locations` is the only way a manager can add a location. |
+| Dec 14, 2026 | **The weekly order guide (3A) is built before 2B.** | It replaces a spreadsheet used every week, so it saves time straight away. |
+| Dec 14, 2026 | **"Low at" is now "Reorder at", with "Par" beside it.** | Same words and same math as the order guide: at or below Reorder at, order enough to get back to Par. |
+| Dec 14, 2026 | **Amazon orders go through a filled cart, not automatic buying.** | The app fills the cart; a person checks it and pays on Amazon. No Amazon password or payment details are ever in the app. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -63,6 +66,42 @@ Staff can't use anything until they can sign in, so people come first. 2B–2E a
 | **2F. Equipment details** | For equipment tracked one by one: asset tag (BC-0042), serial number, model, condition, status, warranty, purchase details and a maintenance log with next-due dates. | |
 
 Added along the way: **Location import** (Dec 9). On Manage › Spreadsheets, choose *Locations* to add many locations or whole trees from a spreadsheet. The *Locations template* download lists the club's locations now, one level per column, ready to add to.
+
+### 3A. Weekly order guide (approved Dec 14, built Dec 16)
+Replaces the *Bermuda Club Weekly Order Guide* spreadsheet. Built ahead of 2B because it takes over a weekly job straight away. It's the first piece of Phase 3 (reorder list, on order, receiving). Email digests and the per-location "restock from storage" list stay in Phase 3.
+
+**The weekly routine, on an iPad or phone.** The *Running low* tab becomes **Orders**.
+1. **Count.** *Start this week's count* lists every item on the weekly order, grouped by where it's kept in walking order (or by section). Each row shows the photo, name, pack size and last week's count, with a big number box and − / ½ / + buttons. Counts save as you go, so you can stop and pick up later, or split the walk with someone. A progress bar shows "32 of 45 counted" and a *What's left* filter. A row says "Order 2" the moment a count is at or below *Reorder at*.
+2. **Review.** *This week's order* lists what to buy: quantity (change it if you like), price and total. Items already on order are left out.
+3. **Amazon.** *Add all to Amazon cart* opens Amazon with every item and quantity in the cart. Any item without an Amazon product link gets its own *Open on Amazon* button and a tick box.
+4. **Mark as ordered.** Saves the order (date, who, items, prices). Those items show *On order* until the box arrives, so they aren't suggested twice.
+5. **Arrived.** One tap adds the delivery to each item's usual spot (adjust anything that came short).
+
+**The math is the same as the sheet.** On hand is the total across every spot an item is kept. Order = Par − On hand, rounded up to whole packs, only once On hand is at or below Reorder at, less anything already on order. Est. cost = order × last price paid. *Last ordered* and *usually every 2 weeks* come from real orders.
+
+**Adding and retiring items** happens on the order guide itself. *Add an item* asks for name, pack size, section, where it's kept, Par, Reorder at, price and Amazon link. Tap any item to change its numbers, *Take it off the weekly order*, or *Archive* it if you no longer stock it.
+
+**Who can do what.** Anyone signed in can do the count, so the walk can be handed to staff later. Prices, the order, Amazon, Par and Reorder at are for managers and admins only.
+
+**What changes underneath**
+- "Low at" is renamed **Reorder at** everywhere, and **Par** (fill back up to) sits next to it. The database already has a spare field for Par. Counting uses the same *Count* as the rest of the app, so every weekly count is in the history.
+- New: an *On the weekly order* switch per item and club; **orders** and **order lines** (planned for Phase 3 already); and a **weekly count** record (started, by whom, finished) so the app knows what's been counted this week.
+- Amazon: each item stores its Amazon product link (amazon.com/dp/…). The app reads the product code from the link and builds one link that fills the cart. Amazon blocks testing from the developer's browser, so the first real try is on the iPad. The tick list is the fallback if Amazon ever stops supporting cart links.
+- The sheet comes in once:
+  - the items from the 12/14 tab, with section, pack size, price, Par, Reorder at and notes, under the vendor *Amazon Business*;
+  - the Order History tab, so *Last ordered* and *Usually needed* work from day one.
+
+  Counts aren't brought over, because no spot is recorded for them yet. The first count in the app asks where each item lives.
+
+| Step | What you get | Status |
+|------|--------------|--------|
+| **3A-1. Par, counts & the order list** | Par and Reorder at on every item; the *On the weekly order* switch; the iPad count walk-through; *This week's order* with quantities and cost; add, change and archive items from the guide. | Done |
+| **3A-2. Amazon, ordered & arrived** | Amazon product links and the *Add all to Amazon cart* button; *Mark as ordered*, *On order*, *Arrived*; order history, last ordered and usually needed. | Done. First real try of the Amazon cart still to do |
+| **3A-3. Bring in the sheet** | The order guide's items and order history loaded into the app, ready for the first count. | Done |
+
+What came in from the sheet: 40 items and 21 past orders. Left out: popcorn packets, popcorn bags and flip flops, and one August order with no day recorded. No price was brought in for the two Fisher nuts and the Tide pods, because the sheet still had the prices of the products they replaced.
+
+Short Amazon links (a.co, what the Amazon app copies) don't show which product they mean, so a small server function, `amazon-link`, follows them to find the product code. It only contacts Amazon's short-link addresses and holds no keys.
 
 ---
 

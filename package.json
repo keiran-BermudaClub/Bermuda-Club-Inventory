@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:db": "node scripts/test-db.mjs",
+    "test:orders": "node scripts/test-orders.mjs",
     "test:search": "node scripts/test-search.mjs",
     "test:spreadsheets": "node scripts/test-spreadsheets.mjs"
   },

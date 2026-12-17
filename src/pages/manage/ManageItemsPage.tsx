@@ -228,7 +228,7 @@ type StatusFilter = (typeof STATUS_FILTERS)[number]["value"];
 function matchesStatus(item: ItemListRow, status: StatusFilter): boolean {
   if (status === "unplaced") return item.places.length === 0;
   if (item.places.length === 0) return false;
-  const s = getStockStatus(item.total, item.par);
+  const s = getStockStatus(item.total, item.reorderAt);
   return status === "attention" ? s !== "ok" : s === status;
 }
 
@@ -248,7 +248,7 @@ function ItemRow({ item, icon, categoryName }: { item: ItemListRow; icon?: strin
       {placed && (
         <span className="flex shrink-0 flex-col items-end gap-1">
           <span className="tabular text-sm font-medium text-ink">{qtyWithUnit(item.total, item.unit)}</span>
-          {getStockStatus(item.total, item.par) !== "ok" && <StockStatusBadge status={getStockStatus(item.total, item.par)} />}
+          {getStockStatus(item.total, item.reorderAt) !== "ok" && <StockStatusBadge status={getStockStatus(item.total, item.reorderAt)} />}
         </span>
       )}
       <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-muted" />

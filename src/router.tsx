@@ -1,4 +1,4 @@
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
 import { AppShell } from "./components/AppShell";
 import { AdminsOnly, ManagersOnly, RequireAuth } from "./components/AuthGate";
 import { ManageHomePage } from "./pages/manage/ManageHomePage";
@@ -14,12 +14,15 @@ import { LabelLinkPage } from "./pages/LabelLinkPage";
 import { LocationPage } from "./pages/LocationPage";
 import { LocationsPage } from "./pages/LocationsPage";
 import { HomePage } from "./pages/HomePage";
-import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { StyleGuidePage } from "./pages/StyleGuidePage";
 import { StatusPage } from "./pages/StatusPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SignInPage } from "./pages/SignInPage";
 import { AccountPage } from "./pages/AccountPage";
+import { OrdersPage } from "./pages/orders/OrdersPage";
+import { CountPage } from "./pages/orders/CountPage";
+import { ReviewPage } from "./pages/orders/ReviewPage";
+import { WeeklyItemsPage } from "./pages/orders/WeeklyItemsPage";
 
 export const router = createBrowserRouter([
   // The only page you can see without signing in.
@@ -38,15 +41,17 @@ export const router = createBrowserRouter([
       // Short link printed on each location's QR label.
       { path: "l/:code", element: <LabelLinkPage /> },
       {
-        path: "low-stock",
-        element: (
-          <ComingSoonPage
-            title="Running low"
-            phase={3}
-            description="Two lists: what needs refilling from storage, and what needs reordering from the vendor. Low-stock badges appear on items from Phase 1."
-          />
-        ),
+        // Everyone can count. Orders carry prices, so they're for managers and admins.
+        path: "orders",
+        children: [
+          { index: true, element: <OrdersPage /> },
+          { path: "count", element: <CountPage /> },
+          { path: "review", element: <ManagersOnly><ReviewPage /></ManagersOnly> },
+          { path: "items", element: <ManagersOnly><WeeklyItemsPage /></ManagersOnly> },
+        ],
       },
+      // The old "Running low" tab, in case someone saved it.
+      { path: "low-stock", element: <Navigate to="/orders" replace /> },
       {
         path: "manage",
         children: [

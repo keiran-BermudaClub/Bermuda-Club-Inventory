@@ -42,6 +42,7 @@ npm run dev                    # opens on http://localhost:5173
 | `npm run test:db` | Run every database migration in a throwaway in-memory database and check the security rules |
 | `npm run test:search` | Check the "Where is it?" search against realistic searches (typos, nicknames, places) |
 | `npm run test:spreadsheets` | Check reading and writing Excel/CSV files, column matching and import planning |
+| `npm run test:orders` | Check the weekly order math (Reorder at, Par, on order) and the Amazon links |
 
 On this PC, PowerShell blocks `npm` and `npx` scripts, so type `npm.cmd` / `npx.cmd` instead.
 
@@ -59,9 +60,11 @@ src/
 supabase/
   migrations/      database changes, applied in filename order
   functions/people server function the People page uses to add accounts and reset passwords
+  functions/amazon-link server function that finds the product behind a short a.co link
 scripts/test-db.mjs  database rule tests (npm run test:db)
 scripts/test-search.mjs  search tests (npm run test:search)
 scripts/test-spreadsheets.mjs  spreadsheet, item import and location import tests (npm run test:spreadsheets)
+scripts/test-orders.mjs  weekly order and Amazon link tests (npm run test:orders)
 ```
 
 ## Environment variables

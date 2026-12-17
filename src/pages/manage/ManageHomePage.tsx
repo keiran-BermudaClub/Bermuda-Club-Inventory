@@ -151,7 +151,7 @@ function Dashboard() {
   const summary = useMemo(() => {
     const placed = inv.items.filter((i) => i.places.length > 0);
     const flagged = placed
-      .map((item) => ({ item, status: getStockStatus(item.total, item.par) }))
+      .map((item) => ({ item, status: getStockStatus(item.total, item.reorderAt) }))
       .filter((f) => f.status !== "ok")
       // Out first, then low; alphabetical within each.
       .sort((a, b) => (a.status === b.status ? a.item.name.localeCompare(b.item.name) : a.status === "out" ? -1 : 1));
@@ -243,7 +243,7 @@ function Dashboard() {
           label="Running low"
           icon={summary.low ? <TriangleAlert aria-hidden className="size-4 text-low-icon" strokeWidth={2.25} /> : undefined}
           value={bigNumber(summary.low)}
-          hint="At or below their low level"
+          hint="At or below Reorder at"
           to="/manage/items?status=low"
         />
         <StatTile
@@ -281,7 +281,7 @@ function Dashboard() {
           {summary.flagged.length === 0 ? (
             <p className="flex items-start gap-2 px-4 py-4 text-sm text-ink-muted">
               <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-ok" />
-              Nothing is low or out. Items only show here once they have a “Low at” level, or run out.
+              Nothing is low or out. Items only show here once they have a “Reorder at” number, or run out.
             </p>
           ) : (
             <ul className="divide-y divide-line">
@@ -298,7 +298,7 @@ function Dashboard() {
                       <span className="block text-sm text-ink-muted">
                         {status === "out"
                           ? "None left"
-                          : `${qtyWithUnit(item.total, item.unit)} · low at ${qtyWithUnit(item.par ?? 0, item.unit)}`}
+                          : `${qtyWithUnit(item.total, item.unit)} · reorder at ${qtyWithUnit(item.reorderAt ?? 0, item.unit)}`}
                       </span>
                     </span>
                     <StockStatusBadge status={status} />

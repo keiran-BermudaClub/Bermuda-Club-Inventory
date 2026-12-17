@@ -32,7 +32,7 @@ export function ItemPage() {
       must(
         await supabase!
           .from("items")
-          .select("*, category:categories(id, name, icon), vendor:vendors(id, name, website), item_site_settings(par_level, site_id)")
+          .select("*, category:categories(id, name, icon), vendor:vendors(id, name, website), item_site_settings(par_level, restock_to, on_order_guide, site_id)")
           .eq("id", id!)
           .eq("item_site_settings.site_id", siteId!)
           .maybeSingle(),
@@ -117,9 +117,11 @@ export function ItemPage() {
     );
   }
 
-  const par = item.item_site_settings[0]?.par_level ?? null;
+  const settings = item.item_site_settings[0];
+  const reorderAt = settings?.par_level ?? null;
+  const par = settings?.restock_to ?? null;
   const total = places.reduce((sum, p) => sum + p.quantity, 0);
-  const status = getStockStatus(total, par);
+  const status = getStockStatus(total, reorderAt);
   const unitCost = costQuery.data?.unit_cost ?? null;
   const stockItem = { id: item.id, name: item.name, unit: item.unit };
   const canChange = !item.is_archived;
@@ -176,7 +178,9 @@ export function ItemPage() {
             <span className="font-sans text-lg font-normal text-ink-muted">{unitLabel(item.unit, total)}</span>
           </p>
           <p className="mt-1 text-sm text-ink-muted">
-            {par != null ? `Shows Low at ${qtyWithUnit(par, item.unit)} or fewer.` : "No low-stock level set."}
+            {reorderAt != null ? `Reorder at ${qtyWithUnit(reorderAt, item.unit)} or fewer` : "No reorder level set"}
+            {par != null && `, back up to ${qtyWithUnit(par, item.unit)}`}.
+            {settings?.on_order_guide && " On the weekly order."}
           </p>
         </div>
         {places.length > 0 && <StockStatusBadge status={status} />}

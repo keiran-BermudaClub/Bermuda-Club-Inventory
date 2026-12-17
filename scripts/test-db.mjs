@@ -106,7 +106,10 @@ async function as(userId, fn) {
 // ---------------------------------------------------------------------
 console.log("\nApplying migrations");
 await db.exec(SUPABASE_STANDIN);
-const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql")).sort();
+// The one-time spreadsheet import adds the club's real items, so it runs at the
+// end, in its own section, against a database that already has items in it.
+const ORDER_GUIDE_IMPORT = "20261216130000_bring_in_order_guide.sql";
+const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql") && f !== ORDER_GUIDE_IMPORT).sort();
 for (const file of files) {
   try {
     await db.exec(await readFile(join(MIGRATIONS_DIR, file), "utf8"));
@@ -628,6 +631,205 @@ check((await one(`select name from public.locations where id = $1`, [poolHouse.i
 const adminLocs = await importLocs(ADMIN, site2.id, [{ under: null, names: ["Storage room", "Bin 1"] }]);
 check(adminLocs.created === 1, "admins can import at any club (Storage room was already there, so only Bin 1 is new)", JSON.stringify(adminLocs));
 
+// ---------------------------------------------------------------------
+console.log("\nWeekly order guide");
+const saveItem = (user, args) => {
+  const keys = Object.keys(args);
+  return as(user, () =>
+    one(`select * from public.save_item(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")})`, Object.values(args)),
+  );
+};
+const settingsOf = (itemId) =>
+  one(`select par_level::float as reorder_at, restock_to::float as par, on_order_guide from public.item_site_settings where item_id = $1 and site_id = $2`, [itemId, site.id]);
+const stockAt = async (itemId, locationId) =>
+  Number((await one(`select quantity from public.stock where item_id = $1 and location_id = $2`, [itemId, locationId]))?.quantity ?? 0);
+const call = (user, sql, params) => as(user, () => one(sql, params));
+
+const pretzels = await saveItem(MANAGER, {
+  p_name: "Pretzels", p_site_id: site.id, p_unit: "tub", p_par_level: 1, p_restock_to: 3, p_on_order_guide: true, p_unit_cost: 27.39,
+});
+const pretzelSettings = await settingsOf(pretzels.id);
+check(
+  pretzelSettings.reorder_at === 1 && pretzelSettings.par === 3 && pretzelSettings.on_order_guide === true,
+  "Reorder at, Par and the weekly-order switch are saved together",
+  JSON.stringify(pretzelSettings),
+);
+await saveItem(MANAGER, { p_id: pretzels.id, p_name: "Pretzels", p_site_id: site.id, p_unit: "tub", p_par_level: 1, p_unit_cost: 27.39 });
+const afterOldPage = await settingsOf(pretzels.id);
+check(afterOldPage.par === 3 && afterOldPage.on_order_guide === true, "a page from before the update can't wipe Par or the switch", JSON.stringify(afterOldPage));
+await expectError(
+  () => saveItem(MANAGER, { p_name: "No par", p_site_id: site.id, p_par_level: 1, p_on_order_guide: true }),
+  "need both numbers",
+  "weekly items need both Reorder at and Par",
+);
+await expectError(
+  () => saveItem(MANAGER, { p_name: "Upside down", p_site_id: site.id, p_par_level: 5, p_restock_to: 2, p_on_order_guide: false }),
+  "can't be less than Reorder at",
+  "Par can't be below Reorder at",
+);
+const rolls = await saveItem(MANAGER, {
+  p_name: "Guest rolls", p_site_id: site.id, p_unit: "roll", p_order_unit: "case", p_units_per_order: 12,
+  p_par_level: 12, p_restock_to: 36, p_on_order_guide: true, p_unit_cost: 1.5,
+});
+
+const count1 = await call(STAFF, `select * from public.start_order_count($1)`, [site.id]);
+const count1Again = await call(MANAGER, `select * from public.start_order_count($1)`, [site.id]);
+check(count1.id === count1Again.id && count1.started_by === STAFF, "staff can start the count, and everyone joins the same one");
+await expectError(() => call(OUTSIDER, `select * from public.start_order_count($1)`, [site.id]), "do not have access", "people from outside the club can't start one");
+await call(STAFF, `select * from public.record_stock_change($1, $2, 'count', 0.5, 'Weekly count')`, [pretzels.id, gym.id]);
+const counted = await one(
+  `select s.last_counted_at >= c.started_at as done, s.quantity::float as quantity from public.stock s, public.order_counts c where s.item_id = $1 and c.id = $2`,
+  [pretzels.id, count1.id],
+);
+check(counted?.done === true && counted.quantity === 0.5, "a first count places the item and ticks it off this week's list");
+const count2 = await call(STAFF, `select * from public.start_order_count($1, true)`, [site.id]);
+check(
+  count2.id !== count1.id && Boolean((await one(`select finished_at from public.order_counts where id = $1`, [count1.id])).finished_at),
+  "starting fresh closes the old count",
+);
+
+const lines = (list) => JSON.stringify(list);
+await expectError(
+  () => call(STAFF, `select * from public.place_order($1, $2::jsonb)`, [site.id, lines([{ item_id: pretzels.id, quantity: 2 }])]),
+  "only managers",
+  "staff cannot place orders",
+);
+await expectError(() => call(MANAGER, `select * from public.place_order($1, '[]'::jsonb)`, [site.id]), "nothing to order", "an empty order is refused");
+await expectError(
+  () => call(MANAGER, `select * from public.place_order($1, $2::jsonb)`, [site.id, lines([{ item_id: pretzels.id, quantity: 0 }])]),
+  "Enter how many Pretzels",
+  "a line with no quantity is refused, naming the item",
+);
+await expectError(
+  () => call(MANAGER, `select * from public.place_order($1, $2::jsonb)`, [site2.id, lines([{ item_id: pretzels.id, quantity: 1 }])]),
+  "only managers",
+  "managers cannot order for a club they don't manage",
+);
+const order1 = await call(MANAGER, `select * from public.place_order($1, $2::jsonb)`, [
+  site.id,
+  lines([{ item_id: pretzels.id, quantity: 3, pack_price: 25 }, { item_id: rolls.id, quantity: 2, pack_price: 18 }]),
+]);
+const orderLines = await all(
+  `select id, item_id, item_name, pack_unit, units_per_pack, quantity::float as quantity from public.purchase_order_lines where order_id = $1`,
+  [order1.id],
+);
+const pretzelLine = orderLines.find((l) => l.item_id === pretzels.id);
+const rollLine = orderLines.find((l) => l.item_id === rolls.id);
+check(order1.status === "ordered" && orderLines.length === 2 && pretzelLine.pack_unit === "tub", "managers can save what was ordered");
+check(rollLine.pack_unit === "case" && rollLine.units_per_pack === 12, "items bought by the case are ordered in cases");
+const costOf = async (id) => Number((await one(`select unit_cost from public.item_costs where item_id = $1`, [id])).unit_cost);
+check((await costOf(pretzels.id)) === 25 && (await costOf(rolls.id)) === 1.5, "a new price becomes the last price paid; an unchanged one is left alone");
+check(Boolean((await one(`select finished_at from public.order_counts where id = $1`, [count2.id])).finished_at), "ordering finishes this week's count");
+await as(STAFF, async () => {
+  const seen = (await all(`select * from public.purchase_orders`)).length + (await all(`select * from public.purchase_order_lines`)).length;
+  check(seen === 0, "staff cannot see orders or their prices");
+  check((await all(`select * from public.order_counts`)).length === 2, "staff can see the weekly counts");
+});
+await as(MANAGER, () =>
+  expectError(() => db.query(`update public.purchase_orders set status = 'received'`), "permission denied", "orders can't be edited behind the app's back"),
+);
+await as(null, () => expectError(() => db.query(`select * from public.purchase_orders`), "permission denied", "anonymous visitors cannot see orders"));
+await db.query(`update public.items set name = 'Pretzels, big tub' where id = $1`, [pretzels.id]);
+check(
+  (await one(`select item_name from public.purchase_order_lines where id = $1`, [pretzelLine.id])).item_name === "Pretzels",
+  "renaming an item doesn't rewrite past orders",
+);
+
+const receive = (user, orderId, list, close = false, addStock = true) =>
+  call(user, `select * from public.receive_order($1, $2::jsonb, $3, $4)`, [orderId, lines(list), close, addStock]);
+await expectError(() => receive(STAFF, order1.id, []), "only managers", "staff cannot check in deliveries");
+await expectError(() => receive(MANAGER, order1.id, [{ line_id: pretzelLine.id, quantity: 3 }]), "Choose where Pretzels goes", "a delivery needs a place to go");
+await expectError(
+  () => receive(MANAGER, order1.id, [{ line_id: pretzelLine.id, quantity: 3, location_id: otherClubLoc.id }]),
+  "Choose where",
+  "a delivery can't go to another club",
+);
+const part = await receive(MANAGER, order1.id, [{ line_id: pretzelLine.id, quantity: 3, location_id: gym.id }]);
+check(part.status === "ordered" && (await stockAt(pretzels.id, gym.id)) === 3.5, "part of an order can arrive; it goes onto the shelf count");
+await expectError(() => call(MANAGER, `select * from public.cancel_order($1)`, [order1.id]), "already arrived", "a partly arrived order can't be cancelled");
+const whole = await receive(MANAGER, order1.id, [{ line_id: rollLine.id, quantity: 2, location_id: gym.id }]);
+check(whole.status === "received" && (await stockAt(rolls.id, gym.id)) === 24, "2 cases of 12 add 24 rolls, and the order closes itself");
+check(
+  /^Delivery, ordered [A-Z][a-z]{2} \d+$/.test((await one(`select note from public.inventory_transactions where item_id = $1 and change_type = 'receive'`, [rolls.id])).note),
+  "deliveries are in the stock history",
+);
+await expectError(() => receive(MANAGER, order1.id, []), "already closed", "a closed order can't be checked in twice");
+
+const order2 = await call(MANAGER, `select * from public.place_order($1, $2::jsonb)`, [site.id, lines([{ item_id: pretzels.id, quantity: 2 }])]);
+const line2 = await one(`select id from public.purchase_order_lines where order_id = $1`, [order2.id]);
+const already = await receive(MANAGER, order2.id, [{ line_id: line2.id, quantity: 2 }], false, false);
+check(already.status === "received" && (await stockAt(pretzels.id, gym.id)) === 3.5, "a delivery that was already counted isn't added twice");
+const order3 = await call(MANAGER, `select * from public.place_order($1, $2::jsonb)`, [site.id, lines([{ item_id: pretzels.id, quantity: 4 }])]);
+const line3 = await one(`select id from public.purchase_order_lines where order_id = $1`, [order3.id]);
+const short = await receive(MANAGER, order3.id, [{ line_id: line3.id, quantity: 1, location_id: gym.id }], true);
+check(short.status === "received" && (await stockAt(pretzels.id, gym.id)) === 4.5, "an order that came short can be closed");
+const order4 = await call(MANAGER, `select * from public.place_order($1, $2::jsonb)`, [site.id, lines([{ item_id: pretzels.id, quantity: 4 }])]);
+const gone = await call(MANAGER, `select * from public.cancel_order($1)`, [order4.id]);
+check(gone.status === "cancelled" && (await stockAt(pretzels.id, gym.id)) === 4.5, "an order can be cancelled, with no change to stock");
+
+await expectError(() => call(STAFF, `select public.retire_item($1)`, [pretzels.id]), "only managers", "staff cannot archive items");
+await call(MANAGER, `select public.retire_item($1)`, [pretzels.id]);
+const retired = await one(`select is_archived from public.items where id = $1`, [pretzels.id]);
+const lastEntry = await one(`select change_type, quantity_after::float as after, note from public.inventory_transactions where item_id = $1 order by id desc limit 1`, [pretzels.id]);
+check(
+  retired.is_archived && lastEntry.after === 0 && lastEntry.note === "No longer stocked",
+  "retiring an item clears what's left (recorded in the history) and archives it",
+  JSON.stringify(lastEntry),
+);
+await importAs(MANAGER, site.id, [{ ...newEntry("Item with par"), par_level: 2, restock_to: 6 }]);
+const importedPar = await settingsOf((await one(`select id from public.items where name = 'Item with par'`)).id);
+check(importedPar.reorder_at === 2 && importedPar.par === 6 && importedPar.on_order_guide === false, "item imports can set Par too", JSON.stringify(importedPar));
+
+// ---------------------------------------------------------------------
+console.log("\nBringing in the order guide spreadsheet");
+const almond = await saveItem(MANAGER, { p_name: "Almond Milk Barista Blend", p_site_id: site.id, p_par_level: 0.5, p_notes: "Our own note" });
+const importSql = await readFile(join(MIGRATIONS_DIR, ORDER_GUIDE_IMPORT), "utf8");
+const guideSize = async () => Number((await one(`select count(*) from public.item_site_settings s join public.items i on i.id = s.item_id where s.on_order_guide and not i.is_archived`)).count);
+const guideBefore = await guideSize();
+const stockBefore = await one(`select count(*)::int as n, coalesce(sum(quantity), 0)::float as total from public.stock`);
+await db.exec(importSql);
+check((await guideSize()) === guideBefore + 40, "all 40 items from the 12/14 tab are on the weekly order", `${guideBefore} -> ${await guideSize()}`);
+const almondAfter = await one(
+  `select i.name, i.notes, i.aliases, i.purchase_url, c.unit_cost::float as cost from public.items i left join public.item_costs c on c.item_id = i.id where i.id = $1`,
+  [almond.id],
+);
+const almondSettings = await settingsOf(almond.id);
+check(
+  almondAfter.name === "Almond Milk Barista Blend" && almondAfter.notes === "Our own note" && almondAfter.cost === 28.02 &&
+    almondAfter.aliases.some((a) => a.startsWith("Califia")) && almondSettings.par === 1 && almondSettings.reorder_at === 0.5,
+  "the almond milk already in the app is linked, not added again, and its own note is kept",
+  JSON.stringify({ almondAfter, almondSettings }),
+);
+check(!(await one(`select 1 from public.items where name like 'Califia Farms Almond%'`)), "so there's no second almond milk");
+const gold = await one(
+  `select i.unit, c.name as category, v.name as vendor, ic.unit_cost::float as cost from public.items i
+   join public.categories c on c.id = i.category_id join public.vendors v on v.id = i.vendor_id join public.item_costs ic on ic.item_id = i.id
+   where i.name like 'Goldfish%'`,
+);
+check(gold?.unit === "carton" && gold.category === "Kitchen & Lounge Supplies" && gold.vendor === "Amazon Business" && gold.cost === 7.45, "details come across", JSON.stringify(gold));
+const noCategory = await all(
+  `select i.name from public.items i join public.vendors v on v.id = i.vendor_id where v.name = 'Amazon Business' and i.category_id is null and i.id <> $1`,
+  [almond.id],
+);
+check(noCategory.length === 0, "every item has a category", JSON.stringify(noCategory));
+const goldHistory = await one(
+  `select sum(l.quantity)::int as total, count(*)::int as orders, max(o.ordered_at at time zone 'America/New_York')::date::text as last
+   from public.purchase_order_lines l join public.purchase_orders o on o.id = l.order_id join public.items i on i.id = l.item_id
+   where i.name like 'Goldfish%'`,
+);
+check(goldHistory.total === 16 && goldHistory.orders === 8 && goldHistory.last === "2026-10-29", "past orders match the sheet: 16 cartons, last on Oct 29", JSON.stringify(goldHistory));
+check(
+  (await all(`select distinct l.item_name from public.purchase_order_lines l join public.items i on i.id = l.item_id where i.name = 'Fisher mixed nuts'`))[0]?.item_name === "Yupik Mixed Nuts, 2.2 lb",
+  "past orders keep the name of what was really bought",
+);
+const stockAfter = await one(`select count(*)::int as n, coalesce(sum(quantity), 0)::float as total from public.stock`);
+check(JSON.stringify(stockBefore) === JSON.stringify(stockAfter), "no stock counts are touched");
+const ordersOnce = Number((await one(`select count(*) from public.purchase_orders`)).count);
+await db.exec(importSql);
+check(
+  (await guideSize()) === guideBefore + 40 && Number((await one(`select count(*) from public.purchase_orders`)).count) === ordersOnce,
+  "running it twice adds nothing",
+);
 // ---------------------------------------------------------------------
 console.log("\nPeople and temporary passwords");
 // Statements run outside as() play the part of the people Edge Function

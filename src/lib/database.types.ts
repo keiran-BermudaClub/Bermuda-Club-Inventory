@@ -164,6 +164,7 @@ export type Database = {
         Row: {
           is_reordered: boolean
           item_id: string
+          on_order_guide: boolean
           par_level: number | null
           restock_to: number | null
           site_id: string
@@ -174,6 +175,7 @@ export type Database = {
         Insert: {
           is_reordered?: boolean
           item_id: string
+          on_order_guide?: boolean
           par_level?: number | null
           restock_to?: number | null
           site_id: string
@@ -183,6 +185,7 @@ export type Database = {
         Update: {
           is_reordered?: boolean
           item_id?: string
+          on_order_guide?: boolean
           par_level?: number | null
           restock_to?: number | null
           site_id?: string
@@ -408,6 +411,91 @@ export type Database = {
           },
         ]
       }
+      order_counts: {
+        Row: {
+          finished_at: string | null
+          finished_by: string | null
+          id: string
+          site_id: string
+          started_at: string
+          started_by: string | null
+        }
+        Insert: { site_id: string }
+        Update: { site_id?: string }
+        Relationships: [
+          {
+            foreignKeyName: "order_counts_started_by_fkey"
+            columns: ["started_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      purchase_order_lines: {
+        Row: {
+          id: string
+          item_id: string
+          item_name: string
+          order_id: string
+          pack_price: number | null
+          pack_unit: string
+          quantity: number
+          received_quantity: number
+          units_per_pack: number
+        }
+        Insert: { item_id: string }
+        Update: { item_id?: string }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_order_lines_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_order_lines_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      purchase_orders: {
+        Row: {
+          closed_at: string | null
+          closed_by: string | null
+          created_at: string
+          id: string
+          is_imported: boolean
+          note: string | null
+          ordered_at: string
+          ordered_by: string | null
+          site_id: string
+          status: string
+          vendor_id: string | null
+        }
+        Insert: { site_id: string }
+        Update: { site_id?: string }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_orders_ordered_by_fkey"
+            columns: ["ordered_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_orders_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -615,6 +703,30 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      cancel_order: {
+        Args: { p_order_id: string }
+        Returns: Database["public"]["Tables"]["purchase_orders"]["Row"]
+      }
+      finish_order_count: {
+        Args: { p_count_id: string }
+        Returns: undefined
+      }
+      place_order: {
+        Args: { p_lines: Json; p_note?: string; p_site_id: string; p_vendor_id?: string }
+        Returns: Database["public"]["Tables"]["purchase_orders"]["Row"]
+      }
+      receive_order: {
+        Args: { p_add_stock?: boolean; p_close?: boolean; p_lines: Json; p_order_id: string }
+        Returns: Database["public"]["Tables"]["purchase_orders"]["Row"]
+      }
+      retire_item: {
+        Args: { p_item_id: string }
+        Returns: undefined
+      }
+      start_order_count: {
+        Args: { p_fresh?: boolean; p_site_id: string }
+        Returns: Database["public"]["Tables"]["order_counts"]["Row"]
+      }
       duplicate_location: {
         Args: { p_location_id: string; p_new_name: string }
         Returns: {

@@ -221,6 +221,11 @@ same(
 );
 same(matchColumns(["Name", "Item"]), ["name", null], "each field is matched to one column only");
 same(matchColumns(FIELDS.map((f) => f.label)), FIELDS.map((f) => f.key), "the template's own headings all match");
+same(
+  matchColumns(["Item", "Low at", "Par"]),
+  ["name", "reorderAt", "par"],
+  "“Low at” in older files means Reorder at, and Par is its own column",
+);
 same(findHeaderRow([["Bermuda Club stock list"], [], ["Item", "Qty", "Location"], ["Soap", "2", "Closet 1"]]), 2, "headings below a title row are found");
 same(findHeaderRow([["Soap", "2"]]), -1, "a sheet with no headings is noticed");
 same(
@@ -289,7 +294,8 @@ same(
     price: null,
     barcode: null,
     notes: null,
-    par: 24,
+    reorderAt: 24,
+    par: null,
     existingId: null,
     name: "Toilet paper",
     row: 2,
@@ -311,6 +317,14 @@ same(
   "an item already in the app only gets the new place",
 );
 same(byName.Sponge?.places, [], "an item with no location is added without a place");
+const parRows = [["Item", "Reorder at", "Par"], ["Goldfish", "2", "4"], ["Upside down", "4", "2"]];
+const parPlan = planImport(parRows, matchColumns(parRows[0]), 0, ctx);
+same([parPlan.items[0]?.reorderAt, parPlan.items[0]?.par], [2, 4], "Reorder at and Par are both read");
+same(
+  [parPlan.items.length, parPlan.problems.map((p) => p.row)],
+  [1, [3]],
+  "a Par smaller than Reorder at is reported, not imported",
+);
 same(plan.newVendors, ["Island Supply"], "only vendors not in the app are listed as new (Amazon matched in lower case)");
 same([plan.newItemCount, plan.placeCount, plan.rowsRead], [3, 4, 14], "counts for the summary");
 same(
@@ -372,7 +386,7 @@ same(
   Object.keys(payload[0]),
   [
     "existing_item_id", "name", "category_id", "item_type", "unit", "aliases", "description", "order_unit", "units_per_order",
-    "vendor_name", "vendor_sku", "purchase_url", "retail_price", "barcode", "notes", "unit_cost", "par_level", "places",
+    "vendor_name", "vendor_sku", "purchase_url", "retail_price", "barcode", "notes", "unit_cost", "par_level", "restock_to", "places",
   ],
   "what's sent to the database has every field it expects",
 );

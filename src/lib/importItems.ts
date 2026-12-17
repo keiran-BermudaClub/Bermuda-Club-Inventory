@@ -18,6 +18,7 @@ export type FieldKey =
   | "type"
   | "unit"
   | "aliases"
+  | "reorderAt"
   | "par"
   | "vendor"
   | "sku"
@@ -102,12 +103,20 @@ export const FIELDS: Field[] = [
     headers: ["other names", "other name", "aliases", "alias", "nicknames", "nickname", "also called", "aka", "search terms", "keywords"],
   },
   {
-    key: "par",
-    label: "Low at",
-    hint: "Shows as Low at this many or fewer, across the club.",
+    key: "reorderAt",
+    label: "Reorder at",
+    hint: "Time to reorder: shows as Low at this many or fewer, across the club.",
     example: "40",
+    width: 11,
+    headers: ["reorder at", "reorder point", "reorder level", "low at", "minimum", "min", "min qty", "minimum quantity", "low stock", "low stock level", "alert at"],
+  },
+  {
+    key: "par",
+    label: "Par",
+    hint: "How many you want on the shelf right after restocking. Orders fill back up to this.",
+    example: "96",
     width: 9,
-    headers: ["low at", "par", "par level", "minimum", "min", "min qty", "minimum quantity", "reorder point", "reorder level", "reorder at", "low stock", "low stock level", "alert at"],
+    headers: ["par", "par level", "par units", "restock to", "fill to", "fill up to", "order up to", "maximum", "max", "max qty", "target", "target quantity"],
   },
   {
     key: "vendor",
@@ -370,6 +379,7 @@ export type PlannedItem = {
   price: number | null;
   barcode: string | null;
   notes: string | null;
+  reorderAt: number | null;
   par: number | null;
   places: PlannedPlace[];
 };
@@ -473,7 +483,11 @@ export function planImport(
         if (Number.isNaN(n)) fail(f.row, `${label} “${f.value}” isn't a number.`);
         return Number.isNaN(n) ? null : n;
       };
-      const par = numberField("par", "Low at");
+      const reorderAt = numberField("reorderAt", "Reorder at");
+      const par = numberField("par", "Par");
+      if (par !== null && reorderAt !== null && par < reorderAt) {
+        fail(first("par").row, `Par (${par}) can't be less than Reorder at (${reorderAt}).`);
+      }
       const cost = numberField("cost", "Cost per unit", true);
       const price = numberField("price", "Retail price", true);
       const perOrder = numberField("unitsPerOrder", "Units per order");
@@ -545,6 +559,7 @@ export function planImport(
           price,
           barcode,
           notes: first("notes").value || null,
+          reorderAt,
           par,
         };
       }
@@ -646,6 +661,7 @@ function emptyDetails(): Omit<PlannedItem, "existingId" | "name" | "row" | "plac
     price: null,
     barcode: null,
     notes: null,
+    reorderAt: null,
     par: null,
   };
 }
@@ -703,7 +719,8 @@ export function importPayload(items: PlannedItem[]) {
     barcode: i.barcode,
     notes: i.notes,
     unit_cost: i.cost,
-    par_level: i.par,
+    par_level: i.reorderAt,
+    restock_to: i.par,
     places: i.places.map((p) => ({ location_id: p.locationId, quantity: p.quantity })),
   }));
 }
