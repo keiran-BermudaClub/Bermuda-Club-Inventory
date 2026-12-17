@@ -124,7 +124,7 @@ for (const file of files) {
 // ---------------------------------------------------------------------
 console.log("\nStarting data");
 const site = await one(`select id, name from public.sites`);
-check(site?.name === "Bermuda Club", "one club site named Bermuda Club");
+check(site?.name === "Bermuda Club 2 – Sorrento Valley", "one club site, named Bermuda Club 2 – Sorrento Valley");
 const locCount = Number((await one(`select count(*) from public.locations`)).count);
 check(locCount === 56, "56 locations loaded", `got ${locCount}`);
 const catCount = Number((await one(`select count(*) from public.categories`)).count);
@@ -830,6 +830,28 @@ check(
   (await guideSize()) === guideBefore + 40 && Number((await one(`select count(*) from public.purchase_orders`)).count) === ordersOnce,
   "running it twice adds nothing",
 );
+// ---------------------------------------------------------------------
+console.log("\nClub 2's Amazon links");
+const linksSql = await readFile(join(MIGRATIONS_DIR, "20261216140000_club_2_amazon_links.sql"), "utf8");
+const buyInfo = async (name) =>
+  one(`select i.purchase_url as url, c.unit_cost::float as cost from public.items i left join public.item_costs c on c.item_id = i.id where i.name = $1 and not i.is_archived`, [name]);
+const productLinks = async () => Number((await one(`select count(*) from public.items where purchase_url ~ '^https://www\\.amazon\\.com/dp/[A-Z0-9]{10}$'`)).count);
+const linksBefore = await productLinks();
+const AA = "Amazon Basics AA Batteries, 48 ct";
+await db.query(`update public.items set purchase_url = 'https://shop.example.com/aa' where name = $1`, [AA]);
+await db.query(`insert into public.item_costs (item_id, unit_cost) select id, 20 from public.items where name = 'Tide pods'`);
+await db.exec(linksSql);
+check((await productLinks()) === linksBefore + 15, "15 items get their product link (the 16th had its own)", `${linksBefore} -> ${await productLinks()}`);
+check((await buyInfo(AA)).url === "https://shop.example.com/aa", "a link someone typed is kept");
+check((await buyInfo("Almond Milk Barista Blend")).url === "https://www.amazon.com/dp/B01H0EQBAQ", "the almond milk is found under the club's own name for it");
+const fisher = await buyInfo("Fisher mixed nuts");
+check(fisher.url === "https://www.amazon.com/dp/B089LJB5F5" && fisher.cost === 16.49, "Fisher mixed nuts get a link and a price", JSON.stringify(fisher));
+const tide = await buyInfo("Tide pods");
+check(tide.url === "https://www.amazon.com/dp/B0BJMV9BXJ" && tide.cost === 20, "a price that's already there is kept", JSON.stringify(tide));
+check((await buyInfo("Goldfish Cheddar Crackers, 27.3 oz carton")).cost === 7.45, "other prices don't change");
+await db.query(`update public.items set purchase_url = null where name = $1`, [AA]);
+await db.exec(linksSql);
+check((await productLinks()) === linksBefore + 16, "running it again only fills what's missing", `${await productLinks()}`);
 // ---------------------------------------------------------------------
 console.log("\nPeople and temporary passwords");
 // Statements run outside as() play the part of the people Edge Function

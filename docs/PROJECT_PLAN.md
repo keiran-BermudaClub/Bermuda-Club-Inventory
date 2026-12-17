@@ -39,6 +39,7 @@
 | Dec 14, 2026 | **The weekly order guide (3A) is built before 2B.** | It replaces a spreadsheet used every week, so it saves time straight away. |
 | Dec 14, 2026 | **"Low at" is now "Reorder at", with "Par" beside it.** | Same words and same math as the order guide: at or below Reorder at, order enough to get back to Par. |
 | Dec 14, 2026 | **Amazon orders go through a filled cart, not automatic buying.** | The app fills the cart; a person checks it and pays on Amazon. No Amazon password or payment details are ever in the app. |
+| Dec 16, 2026 | **This app is for Bermuda Club 2 – Sorrento Valley.** | The order guide spreadsheet was built from Club 3's Amazon account, so its products, Pars and past orders need matching to what Club 2 buys. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -98,6 +99,7 @@ Replaces the *Bermuda Club Weekly Order Guide* spreadsheet. Built ahead of 2B be
 | **3A-1. Par, counts & the order list** | Par and Reorder at on every item; the *On the weekly order* switch; the iPad count walk-through; *This week's order* with quantities and cost; add, change and archive items from the guide. | Done |
 | **3A-2. Amazon, ordered & arrived** | Amazon product links and the *Add all to Amazon cart* button; *Mark as ordered*, *On order*, *Arrived*; order history, last ordered and usually needed. | Done. First real try of the Amazon cart still to do |
 | **3A-3. Bring in the sheet** | The order guide's items and order history loaded into the app, ready for the first count. | Done |
+| **3A-4. Match it to Club 2** | Club name; product links and missing prices from Club 2's own Amazon order report. Still to do: the 24 items Club 2 buys a different product for. | In progress |
 
 What came in from the sheet: 40 items and 21 past orders. Left out: popcorn packets, popcorn bags and flip flops, and one August order with no day recorded. No price was brought in for the two Fisher nuts and the Tide pods, because the sheet still had the prices of the products they replaced.
 
