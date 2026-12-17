@@ -205,7 +205,7 @@ function PastOrder({ order }: { order: Order }) {
             {order.lines.length} {order.lines.length === 1 ? "item" : "items"}
             {order.vendor && ` · ${order.vendor.name}`}
             {order.status === "cancelled" && " · Cancelled"}
-            {order.is_imported && " · From the spreadsheet"}
+            {order.is_imported && " · From your Amazon report"}
           </span>
         </span>
         {prices.length > 0 && <span className="tabular text-sm text-ink">{money(total)}</span>}

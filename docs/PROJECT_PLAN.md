@@ -99,7 +99,7 @@ Replaces the *Bermuda Club Weekly Order Guide* spreadsheet. Built ahead of 2B be
 | **3A-1. Par, counts & the order list** | Par and Reorder at on every item; the *On the weekly order* switch; the iPad count walk-through; *This week's order* with quantities and cost; add, change and archive items from the guide. | Done |
 | **3A-2. Amazon, ordered & arrived** | Amazon product links and the *Add all to Amazon cart* button; *Mark as ordered*, *On order*, *Arrived*; order history, last ordered and usually needed. | Done. First real try of the Amazon cart still to do |
 | **3A-3. Bring in the sheet** | The order guide's items and order history loaded into the app, ready for the first count. | Done |
-| **3A-4. Match it to Club 2** | Club name; product links and missing prices from Club 2's own Amazon order report. Still to do: the 24 items Club 2 buys a different product for. | In progress |
+| **3A-4. Match it to Club 2** | Club name; and from Club 2's own Amazon order report: 20 items changed to the product Club 2 buys, 4 taken off the weekly order, links for all 36 that are left, last prices, and Club 2's 20 orders in place of Club 3's. | Done (Dec 16) |
 
 What came in from the sheet: 40 items and 21 past orders. Left out: popcorn packets, popcorn bags and flip flops, and one August order with no day recorded. No price was brought in for the two Fisher nuts and the Tide pods, because the sheet still had the prices of the products they replaced.
 

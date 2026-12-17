@@ -853,6 +853,80 @@ await db.query(`update public.items set purchase_url = null where name = $1`, [A
 await db.exec(linksSql);
 check((await productLinks()) === linksBefore + 16, "running it again only fills what's missing", `${await productLinks()}`);
 // ---------------------------------------------------------------------
+console.log("\nMatching the weekly order to Club 2");
+const matchSql = await readFile(join(MIGRATIONS_DIR, "20261216150000_match_weekly_order_to_club_2.sql"), "utf8");
+const itemRow = async (name) =>
+  one(
+    `select i.id, i.unit, i.description, i.notes, i.purchase_url as url, c.unit_cost::float as cost, s.par_level::float as reorder_at, s.restock_to::float as par, s.on_order_guide as weekly
+     from public.items i left join public.item_costs c on c.item_id = i.id left join public.item_site_settings s on s.item_id = i.id and s.site_id = $2
+     where i.name = $1 and not i.is_archived`,
+    [name, site.id],
+  );
+const importedOrders = () =>
+  all(
+    `select o.status, o.note, (o.ordered_at at time zone 'America/Los_Angeles')::date::text as day, count(l.id)::int as lines, sum(l.quantity)::float as packs, sum(l.received_quantity)::float as came
+     from public.purchase_orders o join public.purchase_order_lines l on l.order_id = o.id where o.is_imported group by o.id order by o.ordered_at`,
+  );
+const otherOrders = async () => Number((await one(`select count(*) from public.purchase_orders where not is_imported`)).count);
+const ownOrders = await otherOrders();
+const oldPretzels = await itemRow("Peanut Butter Filled Pretzels, 50 oz tub");
+// Things someone changed in the app must survive.
+const TWININGS = "Twinings Herbal Tea Variety Pack, 48 bags";
+await db.query(`update public.items set name = 'Our own tea' where name = $1`, [TWININGS]);
+await db.query(`update public.item_costs set unit_cost = 25 where item_id = (select id from public.items where name = 'Amazon Basics 2-Ply Toilet Paper, 30 Ultra Rolls')`);
+await db.query(`update public.items set notes = 'Keep two boxes' where name = 'Paper towels'`);
+await db.exec(matchSql);
+const pretzels44 = await itemRow("Amazon Fresh Peanut Butter Filled Pretzels, 44 oz");
+check(
+  pretzels44?.id === oldPretzels.id && pretzels44.cost === 7.66 && pretzels44.url.endsWith("/dp/B076HVVQ9T") && pretzels44.reorder_at === 1 && pretzels44.par === 3,
+  "the pretzels become the tub Club 2 buys, keeping their Reorder at and Par",
+  JSON.stringify(pretzels44),
+);
+const bags13 = await itemRow("Amazon Basics 13 Gal Trash Bags, 200 ct");
+const cups4 = await itemRow("Vplus 4 oz Souffle Cups, 800-pack");
+const coffeeCups = await itemRow("Dixie PerfecTouch 12 oz Coffee Cups, 500 ct");
+const paperCase = await itemRow("Amazon Basics Copy Paper, 8.5 x 11, 10-ream case");
+check(
+  bags13.reorder_at === 2 && bags13.par === 6 && [cups4, coffeeCups, paperCase].every((i) => i.reorder_at === 0.5 && i.par === 1) && paperCase.unit === "case",
+  "the four very different pack sizes get new numbers",
+  JSON.stringify({ bags13, cups4, coffeeCups, paperCase }),
+);
+check((await guideSize()) === guideBefore + 36, "36 items stay on the weekly order", `${guideBefore} -> ${await guideSize()}`);
+const ink = await itemRow("Canon PG-275 Black Ink Cartridge");
+check(ink && ink.weekly === false, "the Canon ink is off the weekly order but still in the app", JSON.stringify(ink));
+const ourTea = await itemRow("Our own tea");
+check(ourTea.cost === 20.15 && ourTea.weekly === true && !(await itemRow("Taylors of Harrogate Assorted Tea Sampler, 48 ct")), "an item renamed in the app isn't swapped", JSON.stringify(ourTea));
+check((await itemRow("Amazon Basics 2-Ply Toilet Paper, 30 Ultra Rolls")).cost === 25 && (await itemRow("Paper towels")).notes === "Keep two boxes", "prices and notes changed in the app are kept");
+const goldNow = await itemRow("Goldfish Cheddar Crackers, 27.3 oz carton");
+check(goldNow.cost === 7.99 && goldNow.notes === "Avg ~1.7 cartons/week.", "the rest get Club 2's last price and usage", JSON.stringify(goldNow));
+const club3Notes = await all(`select name, notes from public.items where notes ~* '(aug|oct 6|nov 2|confirm|check usage|scott)'`);
+check(club3Notes.filter((i) => !/^(Canon|Delxo)/.test(i.name)).length === 0, "no notes about Club 3's buying are left on the weekly items", JSON.stringify(club3Notes));
+const club2Orders = await importedOrders();
+check(
+  club2Orders.length === 20 && club2Orders.every((o) => o.note === "From Club 2's Amazon order report") && club2Orders[0].day === "2026-09-07",
+  "Club 2's 20 orders replace the imported ones",
+  JSON.stringify(club2Orders.map((o) => o.day)),
+);
+const onItsWay = club2Orders.filter((o) => o.status === "ordered");
+check(
+  onItsWay.length === 1 && onItsWay[0].day === "2026-12-16" && onItsWay[0].lines === 5 && onItsWay[0].packs === 14 && onItsWay[0].came === 0 &&
+    club2Orders.filter((o) => o.status === "received").every((o) => o.came === o.packs),
+  "the Dec 16 order is still on its way; the others have arrived",
+  JSON.stringify(onItsWay),
+);
+check((await otherOrders()) === ownOrders, "orders placed in the app are never removed");
+check(JSON.stringify(stockAfter) === JSON.stringify(await one(`select count(*)::int as n, coalesce(sum(quantity), 0)::float as total from public.stock`)), "and no stock counts change");
+await as(MANAGER, () => db.query(`update public.item_site_settings set on_order_guide = true where item_id = $1 and site_id = $2`, [ink.id, site.id]));
+await db.exec(matchSql);
+check((await importedOrders()).length === 20 && (await itemRow("Canon PG-275 Black Ink Cartridge")).weekly === true, "running it again changes nothing");
+const openImport = await one(`select id from public.purchase_orders where is_imported and status = 'ordered'`);
+const openLine = await one(`select id, item_id from public.purchase_order_lines where order_id = $1 and item_id = $2`, [openImport.id, pretzels44.id]);
+const shelf = await one(`select id from public.locations where site_id = $1 limit 1`, [site.id]);
+await db.query(`update public.purchase_orders set ordered_at = timestamptz '2026-12-17 05:30+00' where id = $1`, [openImport.id]);
+await call(MANAGER, `select public.receive_order($1, $2::jsonb)`, [openImport.id, JSON.stringify([{ line_id: openLine.id, quantity: 2, location_id: shelf.id }])]);
+const delivery = await one(`select quantity_after::float as after, note from public.inventory_transactions where item_id = $1 order by id desc limit 1`, [pretzels44.id]);
+check(delivery.after === 2 && delivery.note === "Delivery, ordered Dec 16", "checking it in adds the stock, dated in Pacific time", JSON.stringify(delivery));
+// ---------------------------------------------------------------------
 console.log("\nPeople and temporary passwords");
 // Statements run outside as() play the part of the people Edge Function
 // (server key, no signed-in user) or Supabase's own sign-in service.
