@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Download, FileSpreadsheet, Upload } from "lucide-react";
+import { Check, Download, ExternalLink, FileSpreadsheet, Upload } from "lucide-react";
 import { BackLink } from "./ManageHomePage";
 import {
   ChoiceRow,
@@ -17,6 +17,7 @@ import {
   type LoadedFile,
 } from "./importParts";
 import { LocationImportReview } from "./LocationImport";
+import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { buttonClasses, Card, PageHeader } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
@@ -108,11 +109,19 @@ function KindSwitch(props: { value: ImportKind; onChange: (kind: ImportKind) => 
 
 type DownloadKind = "everything" | "template" | "locations";
 
+const DOWNLOAD_TITLES: Record<DownloadKind, string> = {
+  everything: "Everything",
+  template: "Item import template",
+  locations: "Locations template",
+};
+
 function Downloads() {
   const { currentSite } = useAuth();
   const inv = useInventory();
   const toast = useToast();
   const [busy, setBusy] = useState<DownloadKind | null>(null);
+  const [google, setGoogle] = useState<DownloadKind | null>(null);
+  const [saved, setSaved] = useState<Partial<Record<DownloadKind, string>>>({});
 
   async function download(kind: DownloadKind) {
     if (!currentSite) return;
@@ -125,12 +134,20 @@ function Downloads() {
             ? await buildImportTemplate(currentSite, inv.locations, inv.categories)
             : await buildLocationTemplate(currentSite, inv.locations);
       downloadFile(file.bytes, file.fileName);
+      setSaved((s) => ({ ...s, [kind]: file.fileName }));
     } catch (e) {
       toast(friendlyError(e), "error");
     } finally {
       setBusy(null);
     }
   }
+
+  const cardProps = (kind: DownloadKind) => ({
+    busy: busy === kind,
+    disabled: busy !== null || !currentSite || (kind !== "everything" && inv.isPending),
+    onClick: () => download(kind),
+    onGoogle: () => setGoogle(kind),
+  });
 
   return (
     <section aria-labelledby="downloads-heading">
@@ -139,31 +156,125 @@ function Downloads() {
       </h2>
       <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
         <DownloadCard
-          title="Everything"
+          title={DOWNLOAD_TITLES.everything}
           text="Every item, where it's kept and how many, plus a sheet of totals. Opens in Excel, Numbers or Google Sheets."
           button="Download everything"
-          busy={busy === "everything"}
-          disabled={busy !== null || !currentSite}
-          onClick={() => download("everything")}
+          {...cardProps("everything")}
         />
         <DownloadCard
-          title="Item import template"
+          title={DOWNLOAD_TITLES.template}
           text="A blank sheet with the right columns, how to fill it in, and your location and category names to copy from."
           button="Download the template"
-          busy={busy === "template"}
-          disabled={busy !== null || !currentSite || inv.isPending}
-          onClick={() => download("template")}
+          {...cardProps("template")}
         />
         <DownloadCard
-          title="Locations template"
+          title={DOWNLOAD_TITLES.locations}
           text="Your locations now, one level per column. Add rows for new ones, then import the file."
           button="Download the locations"
-          busy={busy === "locations"}
-          disabled={busy !== null || !currentSite || inv.isPending}
-          onClick={() => download("locations")}
+          {...cardProps("locations")}
         />
       </div>
+
+      <Dialog
+        open={google !== null}
+        onClose={() => setGoogle(null)}
+        title="Open in Google Sheets"
+        description={google ? `${DOWNLOAD_TITLES[google]}, with all its tabs.` : undefined}
+      >
+        {google && (
+          <GoogleSheetsSteps
+            kind={google}
+            fileName={saved[google]}
+            busy={busy === google}
+            disabled={busy !== null || !currentSite || (google !== "everything" && inv.isPending)}
+            onDownload={() => download(google)}
+          />
+        )}
+        <button type="button" onClick={() => setGoogle(null)} className={buttonClasses("secondary", "lg", "mt-6 w-full")}>
+          Done
+        </button>
+      </Dialog>
     </section>
+  );
+}
+
+/**
+ * Google Sheets can't be handed a file by another website, so: download it,
+ * open a new Google Sheet, and use its File › Import (which keeps every tab).
+ */
+function GoogleSheetsSteps(props: {
+  kind: DownloadKind;
+  fileName?: string;
+  busy: boolean;
+  disabled: boolean;
+  onDownload: () => void;
+}) {
+  const step = "flex gap-3 text-sm leading-relaxed text-ink";
+  const num = "flex size-6 shrink-0 items-center justify-center rounded-full bg-lagoon-tint text-xs font-semibold text-lagoon";
+  const steps = (
+    <ol className="flex flex-col gap-4">
+      <li className={step}>
+        <span className={num}>1</span>
+        <div className="min-w-0 flex-1 pt-0.5">
+          <p>Download the file.</p>
+          <button
+            type="button"
+            onClick={props.onDownload}
+            disabled={props.disabled}
+            className={buttonClasses("secondary", "md", "mt-2")}
+          >
+            {props.fileName ? <Check aria-hidden className="size-4 text-ok" /> : <Download aria-hidden className="size-4" />}
+            {props.busy ? "Preparing…" : props.fileName ? "Downloaded" : "Download the file"}
+          </button>
+          {props.fileName && (
+            <p className="mt-1.5 break-words text-ink-muted">
+              Saved in your Downloads folder as <strong className="font-medium text-ink">{props.fileName}</strong>
+            </p>
+          )}
+        </div>
+      </li>
+      <li className={step}>
+        <span className={num}>2</span>
+        <div className="min-w-0 flex-1 pt-0.5">
+          <p>Open a new, blank Google Sheet. It opens in a new tab.</p>
+          <a
+            href="https://sheets.new"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClasses("primary", "md", "mt-2")}
+          >
+            Open Google Sheets
+            <ExternalLink aria-hidden className="size-4" />
+          </a>
+        </div>
+      </li>
+      <li className={step}>
+        <span className={num}>3</span>
+        <p className="min-w-0 flex-1 pt-0.5">
+          In the new sheet, click <strong>File</strong> › <strong>Import</strong>, then the <strong>Upload</strong> tab. Drag the file in, or
+          click <strong>Browse</strong> and pick it from Downloads.
+        </p>
+      </li>
+      <li className={step}>
+        <span className={num}>4</span>
+        <p className="min-w-0 flex-1 pt-0.5">
+          Under <em>Import location</em>, choose <strong>Replace spreadsheet</strong>, then click <strong>Import data</strong>. Every tab
+          comes across.
+        </p>
+      </li>
+    </ol>
+  );
+  return (
+    <>
+      {steps}
+      {props.kind !== "everything" && (
+        <p className="mt-5 rounded-xl bg-sand px-4 py-3 text-sm leading-relaxed text-ink-muted">
+          <strong className="font-medium text-ink">When it's filled in:</strong> in Google Sheets, click <strong>File</strong> ›{" "}
+          <strong>Download</strong> › <strong>Microsoft Excel (.xlsx)</strong>. Then come back here and choose that file under{" "}
+          <em>Import</em>.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -174,6 +285,7 @@ function DownloadCard(props: {
   busy: boolean;
   disabled: boolean;
   onClick: () => void;
+  onGoogle: () => void;
 }) {
   return (
     <Card className="flex flex-col">
@@ -182,15 +294,15 @@ function DownloadCard(props: {
       </span>
       <p className="mt-4 font-medium text-ink">{props.title}</p>
       <p className="mt-1 flex-1 text-sm leading-relaxed text-ink-muted">{props.text}</p>
-      <button
-        type="button"
-        onClick={props.onClick}
-        disabled={props.disabled}
-        className={buttonClasses("secondary", "md", "mt-4 self-start")}
-      >
-        <Download aria-hidden className="size-4" />
-        {props.busy ? "Preparing…" : props.button}
-      </button>
+      <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <button type="button" onClick={props.onClick} disabled={props.disabled} className={buttonClasses("secondary", "md")}>
+          <Download aria-hidden className="size-4" />
+          {props.busy ? "Preparing…" : props.button}
+        </button>
+        <button type="button" onClick={props.onGoogle} className={buttonClasses("quiet", "md")}>
+          Open in Google Sheets
+        </button>
+      </div>
     </Card>
   );
 }
