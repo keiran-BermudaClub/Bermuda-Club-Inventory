@@ -205,6 +205,35 @@ export function useSiteHistory(limit = 10) {
 }
 
 /**
+ * The signed-in person's own latest stock changes at the current club, newest
+ * first. Everyone can see their own (staff can't see other people's). Shares
+ * the "site-history" key, so every save that refreshes the club's history
+ * refreshes this too.
+ */
+export function useMyHistory(limit = 6) {
+  const { currentSite, profile } = useAuth();
+  const siteId = currentSite?.id;
+  const userId = profile?.id;
+  return useQuery({
+    queryKey: ["site-history", siteId, "mine", userId, limit],
+    enabled: Boolean(siteId && userId),
+    queryFn: async () =>
+      must(
+        await supabase!
+          .from("inventory_transactions")
+          .select(
+            "id, change_type, quantity_change, quantity_before, quantity_after, created_at, item:items(id, name, unit), location:locations(full_path)",
+          )
+          .eq("site_id", siteId!)
+          .eq("created_by", userId!)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(limit),
+      ),
+  });
+}
+
+/**
  * Everything the "Where is it?" screens need, joined up: active items,
  * locations and categories, ready-made search functions, and how many
  * different items each location holds (counting everything inside it).

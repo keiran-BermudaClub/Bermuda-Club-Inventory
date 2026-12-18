@@ -60,8 +60,11 @@ export function PageHeader(props: {
 /* ---------- Card ---------- */
 
 export function Card(props: { className?: string; children: ReactNode }) {
+  // List cards pass their own padding ("p-0" so rows reach the edges). cn() only
+  // joins class names (it can't tell p-0 should replace p-5), so leave ours out then.
+  const ownPadding = /(^|\s)p-\d/.test(props.className ?? "");
   return (
-    <div className={cn("rounded-2xl border border-line bg-white p-5 sm:p-6", props.className)}>
+    <div className={cn("rounded-2xl border border-line bg-white", !ownPadding && "p-5 sm:p-6", props.className)}>
       {props.children}
     </div>
   );

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import {
   ChevronRight,
   ClipboardCheck,
+  Clock,
   MapPin,
   MessageSquareWarning,
   Plus,
@@ -12,13 +13,15 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { InstallCard } from "../components/InstallHelp";
 import { ItemPhoto } from "../components/ItemPhoto";
 import { LocationRow, parentPath } from "../components/LocationRow";
-import { buttonClasses, Card, PhaseTag, StockStatusBadge } from "../components/ui";
+import { buttonClasses, Card, StockStatusBadge } from "../components/ui";
 import { cn } from "../lib/cn";
 import { firstName, useAuth } from "../lib/auth";
-import { formatQty, qtyWithUnit } from "../lib/items";
-import { useInventory, type ItemListRow } from "../lib/queries";
+import { describeChange, formatQty, qtyWithUnit, timeAgo } from "../lib/items";
+import { useInventory, useLatestCount, useMyHistory, type ItemListRow } from "../lib/queries";
+import { countProgress, shortDate } from "./orders/shared";
 import type { ItemMatch } from "../lib/search";
 import { getStockStatus } from "../lib/stock";
 import { friendlyError } from "../lib/supabase";
@@ -30,18 +33,19 @@ function greeting(now = new Date()): string {
   return "Good evening";
 }
 
-type QuickAction = { label: string; hint: string; icon: LucideIcon; to?: string; phase?: number };
+type QuickAction = { label: string; hint: string; icon: LucideIcon; to?: string; soon?: boolean };
 
 const QUICK_ACTIONS: QuickAction[] = [
   { label: "Browse locations", hint: "Rooms, closets and shelves", icon: MapPin, to: "/locations" },
-  { label: "Weekly order", hint: "Count the shelves, see what to buy", icon: ClipboardCheck, to: "/orders" },
-  { label: "Report a problem", hint: "Missing, damaged or misplaced", icon: MessageSquareWarning, phase: 2 },
-  { label: "Scan a shelf", hint: "Point your camera at a QR label", icon: ScanLine, phase: 4 },
+  { label: "Report a problem", hint: "Missing, damaged or misplaced", icon: MessageSquareWarning, soon: true },
+  { label: "Scan a shelf", hint: "Point your camera at a QR label", icon: ScanLine, soon: true },
 ];
 
 /** How many items to list before asking for another word. */
 const ITEM_LIMIT = 40;
 const PLACE_LIMIT = 5;
+
+const tileClasses = "relative block rounded-2xl border border-line bg-white p-4 transition sm:p-5";
 
 function QuickActionTile({ action }: { action: QuickAction }) {
   const Icon = action.icon;
@@ -52,19 +56,109 @@ function QuickActionTile({ action }: { action: QuickAction }) {
       </span>
       <span className="mt-4 block font-medium text-ink">{action.label}</span>
       <span className="mt-0.5 block text-sm leading-snug text-ink-muted">{action.hint}</span>
-      {action.phase && <PhaseTag phase={action.phase} className="absolute right-3 top-3" />}
+      {action.soon && (
+        <span className="absolute right-3 top-3 rounded-full bg-sand-deep px-2 py-0.5 text-[0.7rem] font-semibold text-ink-muted">Coming soon</span>
+      )}
     </>
   );
-  const base = "relative block rounded-2xl border border-line bg-white p-4 transition sm:p-5";
 
   return action.to ? (
-    <Link to={action.to} className={cn(base, "hover:border-lagoon/40 hover:shadow-sm")}>
+    <Link to={action.to} className={cn(tileClasses, "hover:border-lagoon/40 hover:shadow-sm")}>
       {content}
     </Link>
   ) : (
-    <div aria-disabled="true" className={cn(base, "opacity-75")}>
+    <div aria-disabled="true" className={cn(tileClasses, "opacity-75")}>
       {content}
     </div>
+  );
+}
+
+/** The weekly count, with how far it's got when one is under way. */
+function WeeklyCountTile() {
+  const { isManager } = useAuth();
+  const latest = useLatestCount();
+  const inv = useInventory();
+  const weekly = useMemo(() => inv.items.filter((i) => i.onOrderGuide), [inv.items]);
+  const count = latest.data ?? null;
+  const open = count && !count.finished_at ? count : null;
+  const progress = open && !inv.isPending ? countProgress(weekly, open.started_at) : null;
+  const percent = progress?.total ? Math.round((progress.done / progress.total) * 100) : 0;
+
+  return (
+    <Link
+      to={open ? "/orders/count" : "/orders"}
+      className={cn(tileClasses, "hover:shadow-sm", open ? "border-lagoon/50 hover:border-lagoon" : "hover:border-lagoon/40")}
+    >
+      <span className={cn("flex size-11 items-center justify-center rounded-xl", open ? "bg-lagoon text-white" : "bg-lagoon-tint text-lagoon")}>
+        <ClipboardCheck aria-hidden className="size-5" strokeWidth={1.75} />
+      </span>
+      <span className="mt-4 block font-medium text-ink">{open ? "Continue the weekly count" : "Weekly count"}</span>
+      <span className="mt-0.5 block text-sm leading-snug text-ink-muted">
+        {progress
+          ? `${progress.done} of ${progress.total} counted`
+          : count
+            ? `Last counted ${shortDate(count.started_at)}`
+            : isManager
+              ? "Count the shelves, see what to buy"
+              : "Count the shelves once a week"}
+      </span>
+      {progress && (
+        <span aria-hidden className="mt-2.5 block h-1.5 overflow-hidden rounded-full bg-sand-deep">
+          <span className="block h-full rounded-full bg-lagoon" style={{ width: `${percent}%` }} />
+        </span>
+      )}
+      {open && (
+        <span className="absolute right-3 top-3 rounded-full bg-lagoon-tint px-2 py-0.5 text-[0.7rem] font-semibold text-lagoon">In progress</span>
+      )}
+    </Link>
+  );
+}
+
+/** What this person changed lately, so they can check a count went in. */
+function MyActivity() {
+  const history = useMyHistory(6);
+  return (
+    <section aria-labelledby="my-activity" className="mt-10 max-w-2xl">
+      <h2 id="my-activity" className="eyebrow mb-2">
+        Your recent activity
+      </h2>
+      <Card className="p-0 sm:p-0">
+        {history.isPending ? (
+          <p className="px-4 py-4 text-sm text-ink-muted">Loading…</p>
+        ) : history.isError ? (
+          <p className="px-4 py-4 text-sm text-out">{friendlyError(history.error)}</p>
+        ) : history.data.length === 0 ? (
+          <p className="flex items-start gap-2 px-4 py-4 text-sm text-ink-muted">
+            <Clock aria-hidden className="mt-0.5 size-4 shrink-0" />
+            Nothing yet. Counts and other changes you make will show here.
+          </p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {history.data.map((row) => (
+              <li key={row.id}>
+                <Link to={row.item ? `/items/${row.item.id}` : "/"} className="block px-4 py-3 transition-colors hover:bg-sand">
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="line-clamp-2 min-w-0 flex-1 font-medium leading-snug text-ink">{row.item?.name ?? "An item"}</span>
+                    <span className="shrink-0 text-xs text-ink-muted">{timeAgo(row.created_at)}</span>
+                  </span>
+                  <span className="mt-0.5 block text-sm text-ink-muted">
+                    You{" "}
+                    {describeChange(
+                      row.change_type,
+                      Number(row.quantity_change),
+                      Number(row.quantity_before),
+                      Number(row.quantity_after),
+                      row.item?.unit ?? "each",
+                    )}
+                  </span>
+                  {row.location && <span className="block truncate text-xs text-ink-muted">{row.location.full_path}</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </section>
   );
 }
 
@@ -175,11 +269,16 @@ export function HomePage() {
       {searching ? (
         <SearchResults query={query} />
       ) : (
-        <section aria-label="Quick actions" className="mt-10 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          {QUICK_ACTIONS.map((action) => (
-            <QuickActionTile key={action.label} action={action} />
-          ))}
-        </section>
+        <>
+          <InstallCard />
+          <section aria-label="Quick actions" className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+            <WeeklyCountTile />
+            {QUICK_ACTIONS.map((action) => (
+              <QuickActionTile key={action.label} action={action} />
+            ))}
+          </section>
+          <MyActivity />
+        </>
       )}
     </div>
   );

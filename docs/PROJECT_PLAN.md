@@ -2,7 +2,7 @@
 
 # Bermuda Club Inventory: Project Plan & Architecture
 
-**Status:** Phase 0 and Phase 1 complete · Phase 2 in progress (2A done) · 3A Weekly order guide built, with the room-by-room count · updated December 18, 2026
+**Status:** Phase 0 and Phase 1 complete · Phase 2 in progress (2A and 2B done) · 3A Weekly order guide built, with the room-by-room count · updated December 18, 2026
 **Purpose:** The reference document for the build. Every phase is built against this plan. When a decision changes, update this file.
 
 ---
@@ -41,6 +41,7 @@
 | Dec 14, 2026 | **Amazon orders go through a filled cart, not automatic buying.** | The app fills the cart; a person checks it and pays on Amazon. No Amazon password or payment details are ever in the app. |
 | Dec 16, 2026 | **This app is for Bermuda Club 2 – Sorrento Valley.** | The order guide spreadsheet was built from Club 3's Amazon account, so its products, Pars and past orders need matching to what Club 2 buys. |
 | Dec 18, 2026 | **The weekly count is a walk-through, one item at a time, room by room and closet by closet.** | Replaces going down the spreadsheet as a checklist. It follows the room order in Manage › Locations. The first count asks where each item is kept (no separate setup screen); after that, every item comes up in its closet. The full list stays as *See the list*. Nothing changes in the database. |
+| Dec 18, 2026 | **The home screen app has no offline mode (yet).** | Adding it to the home screen gives the Bermuda icon, opens full screen and keeps people signed in; updates still arrive by themselves. Working offline needs extra parts that can serve out-of-date screens, so it waits until it's needed. On iPhones the home screen app signs in once on its own. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -61,7 +62,7 @@ Staff can't use anything until they can sign in, so people come first. 2B–2E a
 | Step | What you get | Status |
 |------|--------------|--------|
 | **2A. People & staff sign-in** | People page for admins: add a person (name, email, role, club, temporary password), change role or club, reset a password, switch an account off (history is kept). First sign-in asks for a new password. | Done (Dec 9) |
-| **2B. Staff home & installable app** | Phone-first home: search, *Report a problem*, *My recent activity*. "Add to Home Screen" with the Bermuda icon, plus a short how-to. | Next |
+| **2B. Staff home & installable app** | Phone-first home: search, the weekly count (with how far it's got), *Your recent activity*, and *Report a problem* (marked "Coming soon" until 2D). "Add to Home Screen" with the Bermuda icon: a card on phones that haven't added it, and the steps under Your account. | Done (Dec 18) |
 | **2C. Faster stock changes + Undo** | Quick *Take 1* / *Count* buttons on item and location pages; **Count this shelf** (count everything on a shelf in one screen); Undo for about 10 seconds after each change. | |
 | **2D. Problem reports** | Report missing / damaged / misplaced / running out, with an optional photo, from an item, a location or home. Manager queue (open → in progress → resolved); staff see the status of their own reports and what's already reported for an item. | |
 | **2E. Full history** | History for each item, location and person; filter by date, person and type of change; download as a spreadsheet. Staff see their own changes, managers see everyone's. | |

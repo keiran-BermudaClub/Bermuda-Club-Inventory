@@ -9,6 +9,10 @@ import "./index.css";
 import { router } from "./router";
 import { AuthProvider } from "./lib/auth";
 import { ToastProvider } from "./components/Toast";
+import { listenForInstall } from "./lib/install";
+
+// Android can offer "Install app" before any screen shows, so listen from the start.
+listenForInstall();
 
 const queryClient = new QueryClient({
   defaultOptions: {

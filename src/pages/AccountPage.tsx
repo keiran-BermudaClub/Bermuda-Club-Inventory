@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronRight, KeyRound, LogOut } from "lucide-react";
+import { InstallSection } from "../components/InstallHelp";
 import { NewPasswordForm } from "../components/NewPasswordForm";
 import { Avatar, buttonClasses, Card, PageHeader } from "../components/ui";
 import { initials, ROLE_LABELS, useAuth } from "../lib/auth";
@@ -207,6 +208,11 @@ export function AccountPage() {
         </Card>
 
         <PasswordCard />
+
+        <Card>
+          <h2 className="mb-3 font-display text-xl font-semibold text-ink">App on your home screen</h2>
+          <InstallSection />
+        </Card>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <nav aria-label="More settings" className="flex flex-col gap-1 sm:flex-row sm:gap-2">
