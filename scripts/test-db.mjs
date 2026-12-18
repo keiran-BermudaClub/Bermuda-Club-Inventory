@@ -926,6 +926,12 @@ await db.query(`update public.purchase_orders set ordered_at = timestamptz '2026
 await call(MANAGER, `select public.receive_order($1, $2::jsonb)`, [openImport.id, JSON.stringify([{ line_id: openLine.id, quantity: 2, location_id: shelf.id }])]);
 const delivery = await one(`select quantity_after::float as after, note from public.inventory_transactions where item_id = $1 order by id desc limit 1`, [pretzels44.id]);
 check(delivery.after === 2 && delivery.note === "Delivery, ordered Dec 16", "checking it in adds the stock, dated in Pacific time", JSON.stringify(delivery));
+const trailMix = async () => itemRow("Fisher mixed nuts - indulgent");
+const plainNuts = await itemRow("Fisher mixed nuts");
+await db.exec(await readFile(join(MIGRATIONS_DIR, "20261217120000_trail_mix_par.sql"), "utf8"));
+const trail = await trailMix();
+check(trail.reorder_at === 4 && trail.par === 8, "the trail mix is Reorder at 4, Par 8", JSON.stringify(trail));
+check(JSON.stringify(await itemRow("Fisher mixed nuts")) === JSON.stringify(plainNuts), "the other mixed nuts don't change");
 // ---------------------------------------------------------------------
 console.log("\nPeople and temporary passwords");
 // Statements run outside as() play the part of the people Edge Function
