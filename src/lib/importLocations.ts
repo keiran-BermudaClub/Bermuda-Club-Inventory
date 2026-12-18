@@ -15,10 +15,18 @@
  * Only imports importItems.ts, so scripts/test-spreadsheets.mjs can test it directly.
  */
 
-import { clean, findHeaderRowFor, matchColumnsFor, type ColumnField, type RowNote } from "./importItems.ts";
+import {
+  clean,
+  findHeaderRowFor,
+  LOCATION_MAX_DEPTH,
+  LOCATION_NAME_MAX,
+  matchColumnsFor,
+  type ColumnField,
+  type RowNote,
+} from "./importItems.ts";
 
-export const MAX_DEPTH = 6;
-export const NAME_MAX = 80;
+export const MAX_DEPTH = LOCATION_MAX_DEPTH;
+export const NAME_MAX = LOCATION_NAME_MAX;
 export const DESCRIPTION_MAX = 500;
 
 export type LocationFieldKey = "level1" | "level2" | "level3" | "level4" | "level5" | "level6" | "path" | "description";

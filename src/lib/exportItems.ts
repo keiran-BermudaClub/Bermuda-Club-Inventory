@@ -142,7 +142,7 @@ export async function buildImportTemplate(
   const tips: string[][] = [
     ["Tip", "One row for each item in each place. Toilet paper kept in 3 places = 3 rows with the same name."],
     ["Tip", "Only Item name is required. Leave any other column blank if you don't know it yet."],
-    ["Tip", "Copy location names from the Locations sheet so they match exactly. Small typos are caught when you import."],
+    ["Tip", "Use the names on the Locations sheet; capitals don't matter. A location that isn't in the app yet is added when you import, and you see the list to check first."],
     ["Tip", "Items already in the app are never changed by an import; they're only placed in new locations. Importing the same file twice is safe."],
     ["Tip", "You can import in batches, like one closet at a time."],
   ];

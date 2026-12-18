@@ -28,7 +28,11 @@ import {
   findHeaderRow,
   importPayload,
   matchColumns,
+  NEW_LOCATION,
+  newLocationId,
+  newLocationPayload,
   planWithSuggestions,
+  withNewLocationIds,
   type Choices,
   type FieldKey,
   type ImportContext,
@@ -430,7 +434,7 @@ function defaultSheet(sheets: Sheet[]): number {
 
 const itemColumns = (sheet: Sheet) => initialColumns<FieldKey>(sheet, findHeaderRow(sheet.rows), matchColumns);
 
-type Outcome = { items: number; places: number; vendors: number; error: string | null };
+type Outcome = { locations: number; items: number; places: number; vendors: number; error: string | null };
 const EMPTY_CHOICES: Choices = { locations: {}, categories: {} };
 
 function ImportReview(props: { file: LoadedFile; onChooseAnother: () => void; onReset: () => void }) {
@@ -445,7 +449,7 @@ function ImportReview(props: { file: LoadedFile; onChooseAnother: () => void; on
   const headerRow = useMemo(() => findHeaderRow(sheet.rows), [sheet]);
   const [columns, setColumns] = useState(() => itemColumns(sheet));
   const [picked, setPicked] = useState<Choices>(EMPTY_CHOICES);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<{ label: string; done: number; total: number } | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   function changeSheet(index: number) {
@@ -494,28 +498,56 @@ function ImportReview(props: { file: LoadedFile; onChooseAnother: () => void; on
 
   async function runImport(plan: ImportPlan) {
     if (!currentSite) return;
-    const total = plan.items.length;
-    const done: Outcome = { items: 0, places: 0, vendors: 0, error: null };
-    setProgress({ done: 0, total });
+    const done: Outcome = { locations: 0, items: 0, places: 0, vendors: 0, error: null };
     // The page gets much shorter, so bring the progress bar into view.
     document.getElementById("import-heading")?.scrollIntoView({ block: "start" });
     try {
+      // 1. Add the new locations, then swap their stand-in ids for the real ones.
+      let items = plan.items;
+      const added = plan.newLocations;
+      if (added.length) {
+        setProgress({ label: "Adding new locations…", done: 0, total: added.length });
+        for (let start = 0; start < added.length; start += BATCH_SIZE) {
+          const saved = must(
+            await supabase!.rpc("import_locations", {
+              p_site_id: currentSite.id,
+              p_locations: newLocationPayload(added.slice(start, start + BATCH_SIZE)),
+            }),
+          ) as { created: number };
+          done.locations += saved.created;
+          setProgress({ label: "Adding new locations…", done: Math.min(start + BATCH_SIZE, added.length), total: added.length });
+        }
+        const fresh = must(
+          await supabase!
+            .from("locations")
+            .select("id, parent_id, name, created_at")
+            .eq("site_id", currentSite.id)
+            .eq("is_archived", false),
+        );
+        items = withNewLocationIds(items, added, fresh);
+      }
+
+      // 2. The items, in batches.
+      const total = items.length;
+      setProgress({ label: "Adding items…", done: 0, total });
       for (let start = 0; start < total; start += BATCH_SIZE) {
-        const batch = plan.items.slice(start, start + BATCH_SIZE);
+        const batch = items.slice(start, start + BATCH_SIZE);
         const saved = must(
           await supabase!.rpc("import_items", { p_site_id: currentSite.id, p_items: importPayload(batch) }),
         ) as { items: number; places: number; vendors: number };
         done.items += saved.items;
         done.places += saved.places;
         done.vendors += saved.vendors;
-        setProgress({ done: Math.min(start + BATCH_SIZE, total), total });
+        setProgress({ label: "Adding items…", done: Math.min(start + BATCH_SIZE, total), total });
       }
     } catch (e) {
       done.error = importError(e);
     }
     // Refresh everything an import touches, so the review (and the rest of the app) sees what's now saved.
     await Promise.all(
-      ["items", "vendors", "site-history", "item-costs"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      ["items", "vendors", "site-history", "item-costs", "manage-locations"].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      ),
     );
     setProgress(null);
     setOutcome(done);
@@ -535,7 +567,7 @@ function ImportReview(props: { file: LoadedFile; onChooseAnother: () => void; on
     return (
       <div className="flex max-w-3xl flex-col gap-4">
         {fileCard}
-        <ProgressCard label="Adding items…" done={progress.done} total={progress.total} />
+        <ProgressCard label={progress.label} done={progress.done} total={progress.total} />
       </div>
     );
   }
@@ -589,8 +621,8 @@ function ImportReview(props: { file: LoadedFile; onChooseAnother: () => void; on
   );
 }
 
-/** Messages from import_items that name the item it stopped at: fixable in the file. */
-const ITEM_PROBLEM = /^(Couldn't add|There's already an item|Another item already)/;
+/** Messages from import_items / import_locations that name what it stopped at: fixable in the file. */
+const ITEM_PROBLEM = /^(Couldn't add|Couldn't find the new location|There's already an item|Another item already)/;
 
 /** Database messages from import_items are already in plain words; anything else gets the usual translation. */
 function importError(e: unknown): string {
@@ -616,22 +648,67 @@ function PlanReview(props: {
   const { isAdmin } = useAuth();
   const placedExisting = plan.items.filter((i) => i.existingId).length;
   const pathOf = useMemo(() => new Map(props.locations.map((l) => [l.id, l.full_path])), [props.locations]);
+  const locationOptions = useMemo(() => props.locations.map((l) => ({ value: l.id, label: l.full_path })), [props.locations]);
+  /** Where each planned place is, including locations this import adds. */
+  const placeName = useMemo(
+    () => new Map([...pathOf, ...plan.newLocations.map((l) => [newLocationId(l), `${l.path} (new)`] as const)]),
+    [pathOf, plan.newLocations],
+  );
   const categoryName = useMemo(() => new Map(props.categories.map((c) => [c.id, c.name])), [props.categories]);
+  const newPlaces = plan.unmatchedLocations.filter((u) => u.kind === "new");
+  const severalPlaces = plan.unmatchedLocations.filter((u) => u.kind === "several");
   const nothing = plan.items.length === 0;
 
   return (
     <>
       {/* Locations and categories that need a decision */}
-      {plan.unmatchedLocations.length > 0 && (
+      {newPlaces.length > 0 && (
         <Card>
-          <Heading icon="warning">Check these locations</Heading>
+          <Heading icon="info">New locations</Heading>
           <p className="mt-1 text-sm leading-relaxed text-ink-muted">
-            They aren't in the app exactly as written. Where there's one clear match we've picked it, so check it's
-            right. Where there isn't, pick one, or those rows are skipped. Item imports never add locations: to add new
-            ones, choose Locations above and import them first, then import this file again.
+            These aren't in the app yet, so they'll be added when you import, inside the location shown. If one is meant
+            to be a location you already have (a typo, say), pick that one instead.
           </p>
           <ul className="mt-4 flex flex-col gap-4">
-            {plan.unmatchedLocations.map((u) => (
+            {newPlaces.map((u) => {
+              const value = choices.locations[u.key] ?? "";
+              return (
+                <ChoiceRow
+                  key={u.key}
+                  id={`loc-${u.key}`}
+                  text={u.text}
+                  rows={u.rows}
+                  value={value}
+                  first={u.create ? { value: NEW_LOCATION, label: `Add it: ${u.create.path}` } : undefined}
+                  emptyLabel="Skip these rows"
+                  options={locationOptions}
+                  onChange={(v) => props.onPick("locations", u.key, v)}
+                >
+                  {u.cantCreate && <p className="text-sm text-out">{u.cantCreate} Pick a location, or those rows are skipped.</p>}
+                  {u.suggestion && value !== u.suggestion && pathOf.has(u.suggestion) && (
+                    <button
+                      type="button"
+                      onClick={() => props.onPick("locations", u.key, u.suggestion!)}
+                      className="self-start text-left text-sm font-medium text-lagoon hover:underline"
+                    >
+                      Did you mean {pathOf.get(u.suggestion)}?
+                    </button>
+                  )}
+                </ChoiceRow>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
+      {severalPlaces.length > 0 && (
+        <Card>
+          <Heading icon="warning">Which one?</Heading>
+          <p className="mt-1 text-sm leading-relaxed text-ink-muted">
+            These names are used in more than one place. Pick which one, or those rows are skipped. Next time, write the
+            whole path, like Closet 1 &gt; Back shelf.
+          </p>
+          <ul className="mt-4 flex flex-col gap-4">
+            {severalPlaces.map((u) => (
               <ChoiceRow
                 key={u.key}
                 id={`loc-${u.key}`}
@@ -639,7 +716,10 @@ function PlanReview(props: {
                 rows={u.rows}
                 value={choices.locations[u.key] ?? ""}
                 emptyLabel="Skip these rows"
-                options={props.locations.map((l) => ({ value: l.id, label: l.full_path }))}
+                options={[
+                  ...u.candidates.filter((id) => pathOf.has(id)).map((id) => ({ value: id, label: pathOf.get(id)! })),
+                  ...locationOptions.filter((o) => !u.candidates.includes(o.value)),
+                ]}
                 onChange={(v) => props.onPick("locations", u.key, v)}
               />
             ))}
@@ -690,6 +770,12 @@ function PlanReview(props: {
           <li>
             Rows read: <span className="tabular">{plan.rowsRead.toLocaleString()}</span>
           </li>
+          {plan.newLocations.length > 0 && (
+            <li>
+              New locations: {plan.newLocations.slice(0, 5).map((l) => l.path).join(", ")}
+              {plan.newLocations.length > 5 && ` and ${plan.newLocations.length - 5} more`}
+            </li>
+          )}
           {plan.newItemCount > 0 && (
             <li>
               New items: <strong className="tabular">{plan.newItemCount.toLocaleString()}</strong>
@@ -761,7 +847,7 @@ function PlanReview(props: {
                     <ul className="mt-1 flex flex-col gap-0.5">
                       {item.places.map((p) => (
                         <li key={p.locationId} className="text-sm text-ink">
-                          {pathOf.get(p.locationId)}: <span className="tabular">{qtyWithUnit(p.quantity, item.unit)}</span>
+                          {placeName.get(p.locationId)}: <span className="tabular">{qtyWithUnit(p.quantity, item.unit)}</span>
                         </li>
                       ))}
                     </ul>
@@ -784,9 +870,10 @@ function PlanReview(props: {
 /* ---------- Finished ---------- */
 
 function ImportOutcome(props: { outcome: Outcome; leftOut: number; onBack: () => void; onReset: () => void }) {
-  const { items, places, vendors, error } = props.outcome;
+  const { locations, items, places, vendors, error } = props.outcome;
   const savedParts = [
-    items ? `${items.toLocaleString()} new ${items === 1 ? "item" : "items"}` : null,
+    locations ? `${locations.toLocaleString()} new ${locations === 1 ? "location" : "locations"}` : null,
+    items ?`${items.toLocaleString()} new ${items === 1 ? "item" : "items"}` : null,
     places ? `${places.toLocaleString()} ${places === 1 ? "place" : "places"} (items in locations, with counts)` : null,
     vendors ? `${vendors.toLocaleString()} new ${vendors === 1 ? "vendor" : "vendors"}` : null,
   ].filter(Boolean);

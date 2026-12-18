@@ -57,7 +57,7 @@ export const FIELDS: Field[] = [
   {
     key: "location",
     label: "Location",
-    hint: "Where it's kept, written like the app shows it: Closet 1 > Back shelf. See the Locations sheet.",
+    hint: "Where it's kept, like Closet 1 > Back shelf (capitals don't matter). See the Locations sheet. A location that isn't in the app yet is added.",
     example: "Closet 1 > Back shelf",
     width: 34,
     headers: ["location", "locations", "where", "where kept", "where it s kept", "area", "place", "room", "storage", "storage location", "stored", "stored in", "shelf", "spot", "location path"],
@@ -319,22 +319,57 @@ const pathKey = (parts: string[]) =>
     .filter(Boolean)
     .join(" > ");
 
-/** Finds a location from how someone wrote it, or null. */
-function locationFinder(locations: { id: string; fullPath: string; name: string }[]) {
-  const exact = new Map<string, string>();
-  const loose = new Map<string, string | null>();
-  const byName = new Map<string, string | null>();
+/** The database's limits for locations (importLocations.ts uses these too). */
+export const LOCATION_MAX_DEPTH = 6;
+export const LOCATION_NAME_MAX = 80;
+
+/** One part of a path, ignoring capitals, spaces and punctuation: "Closet-1" and "closet 1" are the same. */
+const squash = (part: string) => key(part).replace(/[^\p{L}\p{N}]+/gu, "");
+const squashKey = (parts: string[]) => parts.map(squash).filter(Boolean).join(">");
+
+/**
+ * Finds the locations someone meant, from how they wrote it. The same words
+ * count, whatever the capitals, spacing or punctuation, and so does the end
+ * of a path: "Front desk" finds Front Area › Front desk. Returns every match:
+ * none, one, or several when it's used in more than one place (two "Back shelf"s).
+ */
+function locationFinder(locations: { id: string; fullPath: string }[]) {
+  const add = (map: Map<string, string[]>, k: string, id: string) => {
+    if (!k) return;
+    const ids = map.get(k) ?? [];
+    if (!ids.includes(id)) map.set(k, [...ids, id]);
+  };
+  const exact = new Map<string, string[]>();
+  const full = new Map<string, string[]>();
+  const tail = new Map<string, string[]>();
   for (const l of locations) {
     const parts = l.fullPath.split(" › ");
-    exact.set(pathKey(parts), l.id);
-    const looseKey = pathKey(parts.flatMap(splitPathLoose));
-    loose.set(looseKey, loose.has(looseKey) ? null : l.id);
-    const nameKey = key(l.name);
-    byName.set(nameKey, byName.has(nameKey) ? null : l.id); // null: the name is used more than once
+    add(exact, pathKey(parts), l.id);
+    add(full, squashKey(parts), l.id);
+    add(full, squashKey(parts.flatMap(splitPathLoose)), l.id);
+    for (let s = 1; s < parts.length; s++) add(tail, squashKey(parts.slice(s)), l.id);
   }
-  return (text: string): string | null =>
-    exact.get(pathKey(splitPath(text))) ?? loose.get(pathKey(splitPathLoose(text))) ?? byName.get(key(text)) ?? null;
+  return (parts: string[]): string[] => {
+    const loose = parts.flatMap(splitPathLoose);
+    return (
+      exact.get(pathKey(parts)) ??
+      full.get(squashKey(parts)) ??
+      full.get(squashKey(loose)) ??
+      tail.get(squashKey(parts)) ??
+      tail.get(squashKey(loose)) ??
+      []
+    );
+  };
 }
+
+/** The choice that adds a location that isn't in the app yet. Location ids are UUIDs, so it can't clash. */
+export const NEW_LOCATION = "new";
+/** Stands in for a new location's id until it's been added. */
+const NEW_PREFIX = "new:";
+export const newLocationId = (l: NewLocation) => NEW_PREFIX + l.key;
+
+/** "pool house" → "Pool house"; anything with a capital in it is left as typed. */
+const tidyName = (name: string) => (name === name.toLowerCase() ? name.charAt(0).toUpperCase() + name.slice(1) : name);
 
 /* ---------------------------------------------------------------------
  * Planning
@@ -353,8 +388,9 @@ export type ImportContext = {
 
 /**
  * The person's answers for locations and categories that didn't match,
- * keyed by the text as written (lower case). A location id, or "" for
- * "skip these rows"; a category id, or "" for "no category".
+ * keyed by the text as written (lower case for categories; capitals, spaces
+ * and punctuation left out for locations). A location id, NEW_LOCATION to
+ * add it, or "" for "skip these rows"; a category id, or "" for "no category".
  */
 export type Choices = { locations: Record<string, string>; categories: Record<string, string> };
 
@@ -387,6 +423,19 @@ export type PlannedItem = {
 export type RowNote = { row: number; message: string };
 export type Unmatched = { key: string; text: string; rows: number[]; suggestion: string | null };
 
+/** A location that would be added: its new names, below the nearest location already in the app. */
+export type NewLocation = { key: string; under: string | null; names: string[]; path: string };
+
+export type UnmatchedLocation = Unmatched & {
+  /** "new": not in the app at all. "several": the name is used in more than one place. */
+  kind: "new" | "several";
+  /** For "new": what would be added, or null with the reason it can't be. */
+  create: NewLocation | null;
+  cantCreate: string | null;
+  /** For "several": the locations it could be. */
+  candidates: string[];
+};
+
 export type ImportPlan = {
   /** New items, and existing items getting new places. */
   items: PlannedItem[];
@@ -394,7 +443,9 @@ export type ImportPlan = {
   problems: RowNote[];
   /** Rows left out on purpose (already in the app, or the person chose to skip). */
   skipped: RowNote[];
-  unmatchedLocations: Unmatched[];
+  unmatchedLocations: UnmatchedLocation[];
+  /** Locations to add before the items, because a planned place is in one. */
+  newLocations: NewLocation[];
   unmatchedCategories: Unmatched[];
   newVendors: string[];
   newItemCount: number;
@@ -414,10 +465,40 @@ export function planImport(
 ): ImportPlan {
   const problems: RowNote[] = [];
   const skipped: RowNote[] = [];
-  const unmatchedLocations = new Map<string, Unmatched>();
+  const unmatchedLocations = new Map<string, UnmatchedLocation>();
   const unmatchedCategories = new Map<string, Unmatched>();
-  const findLocation = locationFinder(ctx.locations);
+  const findLocations = locationFinder(ctx.locations);
   const pathOf = new Map(ctx.locations.map((l) => [l.id, l.fullPath]));
+  const toCreate = new Map<string, NewLocation>();
+
+  /** What a location that didn't match one-to-one would need: a new location, or a choice between several. */
+  const describeUnmatched = (text: string, parts: string[], lk: string, found: string[]): UnmatchedLocation => {
+    const base = { key: lk, text, rows: [], suggestion: ctx.suggestLocation(text) };
+    if (found.length > 1) return { ...base, kind: "several", create: null, cantCreate: null, candidates: found };
+    // Not in the app: it goes inside the longest start of its path that is ("Closet 1 > New bin" → inside Closet 1).
+    let under: string | null = null;
+    let depth = 0;
+    for (let k = parts.length - 1; k > 0; k--) {
+      const prefix = findLocations(parts.slice(0, k));
+      if (prefix.length > 1) return { ...base, kind: "several", create: null, cantCreate: null, candidates: prefix };
+      if (prefix.length === 1) {
+        under = prefix[0];
+        depth = k;
+        break;
+      }
+    }
+    const names = parts.slice(depth).map(tidyName);
+    const underPath = under ? pathOf.get(under)! : null;
+    const levels = (underPath ? underPath.split(" › ").length : 0) + names.length;
+    const tooLong = names.find((n) => n.length > LOCATION_NAME_MAX);
+    const cantCreate = tooLong
+      ? `“${tooLong.slice(0, 40)}…” is longer than ${LOCATION_NAME_MAX} characters, too long for a location name.`
+      : levels > LOCATION_MAX_DEPTH
+        ? `It would be ${levels} levels deep, and locations go ${LOCATION_MAX_DEPTH} deep at most.`
+        : null;
+    const create = cantCreate ? null : { key: lk, under, names, path: [underPath, ...names].filter(Boolean).join(" › ") };
+    return { ...base, kind: "new", create, cantCreate, candidates: [] };
+  };
   const categoryByKey = new Map(ctx.categories.map((c) => [categoryKey(c.name), c.id]));
   const existingByName = new Map(ctx.items.map((i) => [key(i.name), i]));
   const barcodeOwner = new Map(ctx.items.filter((i) => i.barcode).map((i) => [clean(i.barcode!), i.name]));
@@ -585,28 +666,45 @@ export function planImport(
         continue;
       }
       anyLocation = true;
-      let locationId = findLocation(text);
+      const parts = splitPath(text).filter(Boolean);
+      const found = findLocations(parts);
+      let locationId: string | null = found.length === 1 ? found[0] : null;
       if (!locationId) {
-        const lk = key(text);
-        const um = unmatchedLocations.get(lk) ?? { key: lk, text, rows: [], suggestion: ctx.suggestLocation(text) };
+        const lk = squashKey(parts) || key(text);
+        const um = unmatchedLocations.get(lk) ?? describeUnmatched(text, parts, lk, found);
         um.rows.push(r.row);
         unmatchedLocations.set(lk, um);
-        if (lk in choices.locations) {
-          locationId = choices.locations[lk] || null;
-          if (!locationId) {
-            skipped.push({ row: r.row, message: `Skipped: you chose to leave out “${text}”.` });
+        const choice = choices.locations[lk];
+        if (choice === undefined) {
+          problems.push({
+            row: r.row,
+            message:
+              um.kind === "several"
+                ? `“${text}” is in more than one place. Pick which one.`
+                : `Location “${text}” isn't in the app yet.`,
+          });
+          continue;
+        }
+        if (!choice) {
+          skipped.push({ row: r.row, message: `Skipped: you chose to leave out “${text}”.` });
+          continue;
+        }
+        if (choice === NEW_LOCATION) {
+          if (!um.create) {
+            problems.push({ row: r.row, message: `“${text}” can't be added as a location. ${um.cantCreate ?? ""}`.trim() });
             continue;
           }
+          locationId = NEW_PREFIX + lk;
+          toCreate.set(lk, um.create);
         } else {
-          problems.push({ row: r.row, message: `Location “${text}” isn't in the app.` });
-          continue;
+          locationId = choice;
         }
       }
       if (Number.isNaN(qty)) {
         problems.push({ row: r.row, message: `Quantity “${qtyText}” isn't a number. Use just the number, like 12.` });
         continue;
       }
-      const path = pathOf.get(locationId) ?? text;
+      const path = pathOf.get(locationId) ?? toCreate.get(locationId.slice(NEW_PREFIX.length))?.path ?? text;
       if (existing?.locationIds.includes(locationId)) {
         skipped.push({ row: r.row, message: `${name} is already at ${path}. Use Count in the app to change how many.` });
         continue;
@@ -631,12 +729,17 @@ export function planImport(
     }
   }
 
+  // Only add locations a planned place goes in (not ones whose rows all had problems).
+  const used = new Set(items.flatMap((i) => i.places.map((p) => p.locationId)));
+  const newLocations = [...toCreate.values()].filter((l) => used.has(NEW_PREFIX + l.key));
+
   const byRow = (a: RowNote, b: RowNote) => a.row - b.row;
   return {
     items,
     problems: problems.sort(byRow),
     skipped: skipped.sort(byRow),
     unmatchedLocations: [...unmatchedLocations.values()],
+    newLocations,
     unmatchedCategories: [...unmatchedCategories.values()],
     newVendors: [...newVendors.values()],
     newItemCount: items.filter((i) => !i.existingId).length,
@@ -679,8 +782,14 @@ export function planWithSuggestions(
   ctx: ImportContext,
   picked: Choices,
 ): { plan: ImportPlan; choices: Choices } {
+  // A location that isn't in the app is added unless the person picks otherwise; one used in several places waits for a pick.
   const answer = (plan: ImportPlan): Choices => ({
-    locations: Object.fromEntries(plan.unmatchedLocations.map((u) => [u.key, picked.locations[u.key] ?? u.suggestion ?? ""])),
+    locations: Object.fromEntries(
+      plan.unmatchedLocations.map((u) => [
+        u.key,
+        picked.locations[u.key] ?? (u.create ? NEW_LOCATION : (u.suggestion ?? "")),
+      ]),
+    ),
     categories: Object.fromEntries(
       plan.unmatchedCategories.map((u) => [u.key, picked.categories[u.key] ?? u.suggestion ?? ""]),
     ),
@@ -698,6 +807,43 @@ export function planWithSuggestions(
     plan = planImport(rows, columns, headerRow, ctx, choices);
   }
   return { plan, choices };
+}
+
+/** What the database's import_locations function receives to add the new locations. */
+export function newLocationPayload(locations: NewLocation[]) {
+  return locations.map((l) => ({ under: l.under, names: l.names, description: null }));
+}
+
+/**
+ * After the new locations are added: finds each one's id among the club's
+ * locations, the way the database looked for them (same parent, same name
+ * ignoring capitals and spacing, oldest first), and puts the ids in the
+ * planned places.
+ */
+export function withNewLocationIds(
+  items: PlannedItem[],
+  added: NewLocation[],
+  locations: { id: string; parent_id: string | null; name: string; created_at: string }[],
+): PlannedItem[] {
+  const byParent = new Map<string, typeof locations>();
+  for (const l of [...locations].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const k = `${l.parent_id ?? ""}|${key(l.name)}`;
+    if (!byParent.has(k)) byParent.set(k, [l]);
+  }
+  const ids = new Map<string, string>();
+  for (const l of added) {
+    let parent = l.under;
+    for (const name of l.names) {
+      parent = byParent.get(`${parent ?? ""}|${key(name)}`)?.[0]?.id ?? null;
+      if (!parent) break;
+    }
+    if (!parent) throw new Error(`Couldn't find the new location “${l.path}” after adding it. Nothing else was imported.`);
+    ids.set(NEW_PREFIX + l.key, parent);
+  }
+  return items.map((i) => ({
+    ...i,
+    places: i.places.map((p) => (p.locationId.startsWith(NEW_PREFIX) ? { ...p, locationId: ids.get(p.locationId)! } : p)),
+  }));
 }
 
 /** What the database's import_items function receives, in batches. */

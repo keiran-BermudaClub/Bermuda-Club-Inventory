@@ -201,9 +201,13 @@ export function ChoiceRow(props: {
   text: string;
   rows: number[];
   value: string;
+  /** An option listed before the empty one (like "Add it as a new location"). */
+  first?: { value: string; label: string };
   emptyLabel: string;
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
+  /** A note or button under the list. */
+  children?: ReactNode;
 }) {
   const rows = props.rows.length > 6 ? `${props.rows.slice(0, 6).join(", ")}…` : props.rows.join(", ");
   return (
@@ -220,6 +224,7 @@ export function ChoiceRow(props: {
         onChange={(e) => props.onChange(e.target.value)}
         className={cn(inputClasses, !props.value && "text-ink-muted")}
       >
+        {props.first && <option value={props.first.value}>{props.first.label}</option>}
         <option value="">{props.emptyLabel}</option>
         {props.options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -227,6 +232,7 @@ export function ChoiceRow(props: {
           </option>
         ))}
       </select>
+      {props.children}
     </li>
   );
 }

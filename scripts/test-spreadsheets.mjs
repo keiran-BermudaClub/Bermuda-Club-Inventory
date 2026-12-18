@@ -8,10 +8,13 @@ import {
   findHeaderRow,
   importPayload,
   matchColumns,
+  NEW_LOCATION,
+  newLocationPayload,
   parseMoney,
   parseNumber,
   planImport,
   planWithSuggestions,
+  withNewLocationIds,
 } from "../src/lib/importItems.ts";
 import {
   LOCATION_FIELDS,
@@ -338,7 +341,7 @@ same(
   "every problem row is reported, with its row number",
 );
 const problem = (row) => plan.problems.find((p) => p.row === row)?.message ?? "";
-check(/Back shelf.*isn't in the app/.test(problem(7)), "a location name used twice (two Back shelves) needs a choice", problem(7));
+check(/Back shelf.*more than one place/.test(problem(7)), "a location name used twice (two Back shelves) needs a choice", problem(7));
 check(/Category “Cleaning stuff”/.test(problem(8)), "an unknown category is reported", problem(8));
 check(/Quantity “two” isn't a number/.test(problem(9)), "a quantity in words is reported", problem(9));
 check(/no location/.test(problem(10)), "a quantity with no location is reported", problem(10));
@@ -347,25 +350,40 @@ check(/shortened by Excel/.test(problem(12)), "a barcode Excel turned into 1.2E+
 check(/already belongs to “Shampoo”/.test(problem(13)), "a barcode already in use is caught", problem(13));
 check(/No item name/.test(problem(15)), "a row with no name is reported", problem(15));
 same(
-  plan.unmatchedLocations.map((u) => u.key),
-  ["back shelf"],
-  "locations that need a choice are listed",
+  plan.unmatchedLocations.map((u) => [u.key, u.kind, u.candidates]),
+  [["backshelf", "several", ["c1back", "c2back"]]],
+  "locations that need a choice are listed, with the places they could be",
 );
 
 console.log("\nBest guesses and choices");
 const guessed = planWithSuggestions(sheet, columns, 0, ctx, { locations: {}, categories: {} });
 same(
   guessed.choices,
-  { locations: { "back shelf": "", "clset 1": "c1" }, categories: { "cleaning stuff": "clean" } },
-  "best guesses fill in the choices, including a location only seen once its category is answered",
+  { locations: { backshelf: "", clset1: NEW_LOCATION }, categories: { "cleaning stuff": "clean" } },
+  "a location not in the app is added by default; one used in two places waits for a pick",
 );
 const soap = guessed.plan.items.find((i) => i.name === "Soap");
-same([soap?.categoryId, soap?.places], ["clean", [{ locationId: "c1", quantity: 3, row: 8 }]], "with the guesses, Soap goes in Closet 1 under Cleaning Supplies");
+same(
+  [soap?.categoryId, soap?.places, guessed.plan.newLocations],
+  ["clean", [{ locationId: "new:clset1", quantity: 3, row: 8 }], [{ key: "clset1", under: null, names: ["Clset 1"], path: "Clset 1" }]],
+  "Soap goes in a new location “Clset 1”, under Cleaning Supplies",
+);
+same(
+  guessed.plan.unmatchedLocations.find((u) => u.key === "clset1")?.suggestion,
+  "c1",
+  "a close match is offered as “Did you mean…”, not used on its own",
+);
 check(
   !guessed.plan.items.some((i) => i.name === "Hand towel") && guessed.plan.skipped.some((s) => s.row === 7),
-  "no guess for a location means its rows are skipped, not guessed",
+  "no pick for a name used in two places means its rows are skipped, not guessed",
 );
-const picked = planWithSuggestions(sheet, columns, 0, ctx, { locations: { "back shelf": "c2back" }, categories: {} });
+const meant = planWithSuggestions(sheet, columns, 0, ctx, { locations: { clset1: "c1" }, categories: {} });
+same(
+  [meant.plan.items.find((i) => i.name === "Soap")?.places[0]?.locationId, meant.plan.newLocations],
+  ["c1", []],
+  "picking “Did you mean Closet 1” puts Soap there and adds no location",
+);
+const picked = planWithSuggestions(sheet, columns, 0, ctx, { locations: { backshelf: "c2back" }, categories: {} });
 const towel = picked.plan.items.find((i) => i.name === "Hand towel");
 same([towel?.categoryId, towel?.places[0]?.locationId], ["towels", "c2back"], "a picked location is used (and “Towels and linens” matched “Towels & Linens”)");
 const declined = planWithSuggestions(sheet, columns, 0, ctx, { locations: {}, categories: { "cleaning stuff": "" } });
@@ -380,6 +398,78 @@ const dupCodes = planImport([["Item", "Barcode"], ["Soap", "555"], ["Lotion", "5
 check(/also used for “Soap”/.test(dupCodes.problems[0]?.message ?? ""), "two new items with the same barcode are caught", JSON.stringify(dupCodes.problems));
 const titled = planImport([["Stock list"], ["Item", "Qty", "Location"], ["Soap", "2", "CLOSET 1"]], [null, null, null].map((_, i) => ["name", "quantity", "location"][i]), 1, ctx);
 same(titled.items[0]?.places, [{ locationId: "c1", quantity: 2, row: 3 }], "rows are numbered as in the spreadsheet when headings aren't on row 1");
+
+console.log("\nLocations: same words, any capitals, and new ones added");
+const where = (text) => {
+  const p = planWithSuggestions([["Item", "Location"], ["Thing", text]], ["name", "location"], 0, ctx, { locations: {}, categories: {} }).plan;
+  return { id: p.items[0]?.places[0]?.locationId ?? null, added: p.newLocations.map((l) => [l.under, l.names]) };
+};
+same(where("CLOSET 1 > back SHELF").id, "c1back", "capitals don't matter");
+same(where("closet1 >  Back-Shelf").id, "c1back", "nor spaces or dashes: closet1 is Closet 1");
+same(where("closet 1/back shelf").id, "c1back", "a slash works between levels too");
+same(where("front DESK").id, "desk", "the end of a path is enough when it's only in one place");
+same(where("Front Area > Front desk").id, "desk", "the whole path works");
+same(where("Closet 1 > New bin"), { id: "new:closet1>newbin", added: [["c1", ["New bin"]]] }, "a new shelf goes inside the location it names");
+same(where("front desk > drawer").added, [["desk", ["Drawer"]]], "…found by the end of its path, and lower-case names get a capital");
+same(where("Pool house > Towel rack").added, [[null, ["Pool house", "Towel rack"]]], "a whole new path is added at the top");
+const twoSpellings = planWithSuggestions(
+  [["Item", "Location"], ["Noodles", "pool house"], ["Floats", "Pool-House"]],
+  ["name", "location"],
+  0,
+  ctx,
+  { locations: {}, categories: {} },
+).plan;
+same(
+  [twoSpellings.newLocations.length, twoSpellings.items.map((i) => i.places[0].locationId)],
+  [1, ["new:poolhouse", "new:poolhouse"]],
+  "two spellings of the same new location add it once",
+);
+const underTwo = planWithSuggestions([["Item", "Location"], ["Thing", "Back shelf > Bin"]], ["name", "location"], 0, ctx, {
+  locations: {},
+  categories: {},
+}).plan;
+same(
+  [underTwo.unmatchedLocations[0]?.kind, underTwo.unmatchedLocations[0]?.candidates, underTwo.newLocations],
+  ["several", ["c1back", "c2back"], []],
+  "a new location inside a name used twice waits for a pick, rather than being added in the wrong place",
+);
+const deep = planWithSuggestions([["Item", "Location"], ["Thing", "A > B > C > D > E > F > G"]], ["name", "location"], 0, ctx, {
+  locations: {},
+  categories: {},
+}).plan;
+check(
+  /7 levels deep/.test(deep.unmatchedLocations[0]?.cantCreate ?? "") && deep.items.length === 0 && deep.newLocations.length === 0,
+  "a location deeper than 6 levels isn't added, and says why",
+  JSON.stringify(deep.unmatchedLocations[0]),
+);
+const badRow = planWithSuggestions([["Item", "Location", "Qty"], ["Mop", "Garage", "lots"]], ["name", "location", "quantity"], 0, ctx, {
+  locations: {},
+  categories: {},
+}).plan;
+same(badRow.newLocations, [], "a new location is only added when an item actually goes in it");
+
+const placed = withNewLocationIds(
+  [{ ...soap, places: [{ locationId: "new:clset1", quantity: 3, row: 8 }, { locationId: "c1back", quantity: 1, row: 9 }] }],
+  guessed.plan.newLocations,
+  [
+    { id: "old-clset", parent_id: null, name: "clset 1", created_at: "2026-01-01T00:00:00Z" },
+    { id: "newer", parent_id: null, name: "Clset  1", created_at: "2026-12-18T00:00:00Z" },
+    { id: "c1", parent_id: null, name: "Closet 1", created_at: "2026-01-01T00:00:00Z" },
+  ],
+);
+same(
+  placed[0].places.map((p) => p.locationId),
+  ["old-clset", "c1back"],
+  "after adding, new locations get their real ids, found the way the database looks (oldest of the same name)",
+);
+let missing = "";
+try {
+  withNewLocationIds([soap], guessed.plan.newLocations, []);
+} catch (e) {
+  missing = e.message;
+}
+check(/Couldn't find the new location “Clset 1”/.test(missing), "a new location that can't be found stops the import", missing);
+same(newLocationPayload(guessed.plan.newLocations), [{ under: null, names: ["Clset 1"], description: null }], "what's sent to add the locations");
 
 const payload = importPayload([byName["Toilet paper"], byName.Shampoo]);
 same(
