@@ -2,7 +2,7 @@
 
 # Bermuda Club Inventory: Project Plan & Architecture
 
-**Status:** Phase 0 and Phase 1 complete · Phase 2 in progress (2A done) · 3A Weekly order guide built · updated December 16, 2026
+**Status:** Phase 0 and Phase 1 complete · Phase 2 in progress (2A done) · 3A Weekly order guide built, with the room-by-room count · updated December 18, 2026
 **Purpose:** The reference document for the build. Every phase is built against this plan. When a decision changes, update this file.
 
 ---
@@ -40,6 +40,7 @@
 | Dec 14, 2026 | **"Low at" is now "Reorder at", with "Par" beside it.** | Same words and same math as the order guide: at or below Reorder at, order enough to get back to Par. |
 | Dec 14, 2026 | **Amazon orders go through a filled cart, not automatic buying.** | The app fills the cart; a person checks it and pays on Amazon. No Amazon password or payment details are ever in the app. |
 | Dec 16, 2026 | **This app is for Bermuda Club 2 – Sorrento Valley.** | The order guide spreadsheet was built from Club 3's Amazon account, so its products, Pars and past orders need matching to what Club 2 buys. |
+| Dec 18, 2026 | **The weekly count is a walk-through, one item at a time, room by room and closet by closet.** | Replaces going down the spreadsheet as a checklist. It follows the room order in Manage › Locations. The first count asks where each item is kept (no separate setup screen); after that, every item comes up in its closet. The full list stays as *See the list*. Nothing changes in the database. |
 
 ### Phase 1 build steps
 Each step ends with something you can use on the live site.
@@ -100,6 +101,7 @@ Replaces the *Bermuda Club Weekly Order Guide* spreadsheet. Built ahead of 2B be
 | **3A-2. Amazon, ordered & arrived** | Amazon product links and the *Add all to Amazon cart* button; *Mark as ordered*, *On order*, *Arrived*; order history, last ordered and usually needed. | Done. First real try of the Amazon cart still to do |
 | **3A-3. Bring in the sheet** | The order guide's items and order history loaded into the app, ready for the first count. | Done |
 | **3A-4. Match it to Club 2** | Club name; and from Club 2's own Amazon order report: 20 items changed to the product Club 2 buys, 4 taken off the weekly order, links for all 36 that are left, last prices, and Club 2's 20 orders in place of Club 3's. | Done (Dec 16) |
+| **3A-5. Room-by-room walk-through** | *Weekly count* opens on **One at a time**: one item per screen with photo, last count, − / ½ / +, *Still 3*, *None left*, *Skip for now* and *Next*. Items with no closet yet come first and ask where they're kept, once. A "closet done" screen names the next room. *Jump to* splits the walk between people. Skipped and missed items are listed at the end. Counts save in the background; one that fails shows *Try again*. | Done (Dec 18) |
 
 What came in from the sheet: 40 items and 21 past orders. Left out: popcorn packets, popcorn bags and flip flops, and one August order with no day recorded. No price was brought in for the two Fisher nuts and the Tide pods, because the sheet still had the prices of the products they replaced.
 

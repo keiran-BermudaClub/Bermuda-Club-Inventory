@@ -16,6 +16,7 @@ import { getStockStatus } from "../../lib/stock";
 import { friendlyError, must, supabase } from "../../lib/supabase";
 import { packsToOrder } from "../../lib/weeklyOrder";
 import { BackLink } from "../manage/ManageHomePage";
+import { CountWalk } from "./CountWalk";
 import { countedSince, countProgress, OrderPill, Segmented, useSaveCount, useWeeklyOrder, type WeeklyItem } from "./shared";
 import { WeeklyItemDialog, type WeeklyItemTarget } from "./WeeklyItemDialog";
 
@@ -27,22 +28,25 @@ const UNPLACED = "unplaced";
 /** How often to pick up counts made on someone else's phone or iPad. */
 const REFRESH_MS = 30_000;
 
+type View = "walk" | "list";
+/** Remembers on each device whether the count is done one at a time or as a list. */
+const VIEW_KEY = "count-view";
+
+function readView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "walk";
+  } catch {
+    return "walk";
+  }
+}
+
 export function CountPage() {
   const { currentSite, isManager } = useAuth();
   const { items, inv, count, isPending, error } = useWeeklyOrder();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const toast = useToast();
-  const [groupBy, setGroupBy] = useState<"place" | "section">("place");
-  /**
-   * "What's left" hides what was already counted when it was tapped. Rows counted
-   * after that stay put, so the list never moves under someone's finger.
-   */
-  const [hidden, setHidden] = useState<Set<string> | null>(null);
-  const [filter, setFilter] = useState("");
-  const [editing, setEditing] = useState<WeeklyItemTarget | null>(null);
-  /** The shelf just counted: the best guess for where the next unplaced item is. */
-  const [lastLocationId, setLastLocationId] = useState<string | null>(null);
+  const [view, setView] = useState<View>(readView);
 
   const open = count && !count.finished_at ? count : null;
 
@@ -69,8 +73,77 @@ export function CountPage() {
     onError: (e) => toast(friendlyError(e), "error"),
   });
 
+  if (isPending) return <p className="text-sm text-ink-muted">Loading the weekly order…</p>;
+  if (error) return <p className="text-sm text-out">{friendlyError(error)}</p>;
+
+  if (!open) {
+    return (
+      <div className="max-w-3xl">
+        <BackLink to="/orders" label="Orders" />
+        <PageHeader title="Weekly count" />
+        <Card>
+          <p className="leading-relaxed text-ink">There's no count open right now.</p>
+          <button type="button" disabled={start.isPending} onClick={() => start.mutate()} className={buttonClasses("primary", "lg", "mt-5")}>
+            {start.isPending ? "Starting…" : "Start this week's count"}
+          </button>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-4xl">
+      <BackLink to="/orders" label="Orders" />
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h1 className="font-display text-4xl font-semibold leading-[1.1] text-ink">Weekly count</h1>
+        <Segmented
+          label="How to count"
+          value={view}
+          onChange={(next) => {
+            setView(next);
+            try {
+              localStorage.setItem(VIEW_KEY, next);
+            } catch {
+              // Private browsing: it just isn't remembered.
+            }
+          }}
+          options={[
+            { value: "walk", label: "One at a time" },
+            { value: "list", label: "See the list" },
+          ]}
+        />
+      </div>
+      {view === "walk" ? (
+        <CountWalk items={items} inv={inv} count={open} isManager={isManager} onFinish={() => finish.mutate()} finishing={finish.isPending} />
+      ) : (
+        <CountList items={items} inv={inv} open={open} isManager={isManager} onFinish={() => finish.mutate()} finishing={finish.isPending} />
+      )}
+    </div>
+  );
+}
+
+/** Everything on one page, by place or by section: handy on an iPad, or for jumping around. */
+function CountList(props: {
+  items: WeeklyItem[];
+  inv: ReturnType<typeof useWeeklyOrder>["inv"];
+  open: { started_at: string };
+  isManager: boolean;
+  onFinish: () => void;
+  finishing: boolean;
+}) {
+  const { items, inv, open, isManager } = props;
+  const [groupBy, setGroupBy] = useState<"place" | "section">("place");
+  /**
+   * "What's left" hides what was already counted when it was tapped. Rows counted
+   * after that stay put, so the list never moves under someone's finger.
+   */
+  const [hidden, setHidden] = useState<Set<string> | null>(null);
+  const [filter, setFilter] = useState("");
+  const [editing, setEditing] = useState<WeeklyItemTarget | null>(null);
+  /** The shelf just counted: the best guess for where the next unplaced item is. */
+  const [lastLocationId, setLastLocationId] = useState<string | null>(null);
+
   const groups = useMemo<Group[]>(() => {
-    if (!open) return [];
     const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const byKey = new Map<string, Group & { position: number }>();
     for (const item of items) {
@@ -115,27 +188,9 @@ export function CountPage() {
 
   function showLeft() {
     const counted = items.flatMap((item) =>
-      item.places.filter((p) => countedSince(p.lastCounted, open!.started_at)).map((p) => `${item.id}:${p.locationId}`),
+      item.places.filter((p) => countedSince(p.lastCounted, open.started_at)).map((p) => `${item.id}:${p.locationId}`),
     );
     setHidden(new Set(counted));
-  }
-
-  if (isPending) return <p className="text-sm text-ink-muted">Loading the weekly order…</p>;
-  if (error) return <p className="text-sm text-out">{friendlyError(error)}</p>;
-
-  if (!open) {
-    return (
-      <div className="max-w-3xl">
-        <BackLink to="/orders" label="Orders" />
-        <PageHeader title="Weekly count" />
-        <Card>
-          <p className="leading-relaxed text-ink">There's no count open right now.</p>
-          <button type="button" disabled={start.isPending} onClick={() => start.mutate()} className={buttonClasses("primary", "lg", "mt-5")}>
-            {start.isPending ? "Starting…" : "Start this week's count"}
-          </button>
-        </Card>
-      </div>
-    );
   }
 
   const progress = countProgress(items, open.started_at);
@@ -144,10 +199,7 @@ export function CountPage() {
   const percent = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
 
   return (
-    <div className="max-w-4xl">
-      <BackLink to="/orders" label="Orders" />
-      <h1 className="font-display text-4xl font-semibold leading-[1.1] text-ink">Weekly count</h1>
-
+    <>
       {/* Stays in view while walking down the list. */}
       <div className="sticky top-[65px] z-10 -mx-4 mt-4 border-b border-line bg-sand/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:top-0 lg:mx-0 lg:px-0">
         <div className="flex items-center gap-4">
@@ -172,7 +224,7 @@ export function CountPage() {
               See the order
             </Link>
           ) : (
-            <button type="button" disabled={finish.isPending} onClick={() => finish.mutate()} className={buttonClasses(allDone ? "primary" : "secondary", "md", "shrink-0")}>
+            <button type="button" disabled={props.finishing} onClick={props.onFinish} className={buttonClasses(allDone ? "primary" : "secondary", "md", "shrink-0")}>
               Finish
             </button>
           )}
@@ -277,7 +329,7 @@ export function CountPage() {
       )}
 
       <WeeklyItemDialog target={editing} onClose={() => setEditing(null)} startLocationId={lastLocationId} />
-    </div>
+    </>
   );
 }
 
